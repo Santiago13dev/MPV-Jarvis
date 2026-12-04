@@ -61,10 +61,12 @@ router.post('/reconnect', async (req, res) => {
 // POST /session/disconnect — logout manual
 router.post('/disconnect', async (req, res) => {
   try {
-    await waClient.disconnect();
-    res.json({ message: 'Disconnected successfully' });
+    const result = await waClient.disconnect();
+    res.json({ message: 'Disconnected successfully', ...(result?.warning ? { warning: result.warning } : {}) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    // Nunca devolvemos 500 aquí: si el logout falla, el estado igual queda en DISCONNECTED
+    // y el dashboard debe refrescar en vez de quedarse congelado en "Conectando...".
+    res.json({ message: 'Disconnected with warnings', warning: err.message, status: waClient.getStatus() });
   }
 });
 

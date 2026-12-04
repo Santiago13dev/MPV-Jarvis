@@ -50,7 +50,113 @@ const QR_TTL_MS = 60_000;
 
 // Encuestas (polls) enviadas: se guardan para poder descifrar el voto que llega después.
 // La clave de cifrado viaja en el mensaje original, no en el voto.
-const sentPolls = new Map(); // pollMessageId -> { message, options, jid, createdAt }
+const sentPolls = new Map(); // pollMessageId -> { name, options, jid, message, createdAt }
+const POLL_TTL_MS = 24 * 60 * 60 * 1000;
+const SENT_POLLS_FILE = () => path.resolve(config.sessionsDir, config.sessionName, 'sent-polls.json');
+
+/** Recupera las encuestas enviadas antes de un reinicio (si no, el voto llega "huérfano"). */
+function loadSentPolls() {
+  try {
+    const file = SENT_POLLS_FILE();
+    if (!fs.existsSync(file)) return;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const now = Date.now();
+    for (const p of raw) {
+      if (!p?.id || now - (p.createdAt || 0) > POLL_TTL_MS) continue;
+      sentPolls.set(p.id, {
+        name: p.name,
+        options: p.options || [],
+        jid: p.jid,
+        createdAt: p.createdAt,
+        message: { messageContextInfo: { messageSecret: p.secret ? Buffer.from(p.secret, 'base64') : undefined } },
+      });
+    }
+    logger.info({ count: sentPolls.size }, '[WA] Encuestas recuperadas del disco');
+  } catch (err) {
+    logger.warn({ err: err.message }, '[WA] No se pudieron cargar las encuestas guardadas');
+  }
+}
+
+/** Guarda las encuestas pendientes para sobrevivir reinicios del servicio. */
+function persistSentPolls() {
+  try {
+    const file = SENT_POLLS_FILE();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const now = Date.now();
+    const out = [];
+    for (const [id, p] of sentPolls) {
+      if (now - p.createdAt > POLL_TTL_MS) { sentPolls.delete(id); continue; }
+      const secret = p.message?.messageContextInfo?.messageSecret;
+      out.push({
+        id, name: p.name, options: p.options, jid: p.jid, createdAt: p.createdAt,
+        secret: secret ? Buffer.from(secret).toString('base64') : null,
+      });
+    }
+    fs.writeFileSync(file, JSON.stringify(out));
+  } catch (err) {
+    logger.warn({ err: err.message }, '[WA] No se pudieron guardar las encuestas');
+  }
+}
+
+/** Lista sin duplicados ni vacíos. */
+function uniqueCandidates(list) {
+  return [...new Set((list || []).filter(Boolean).map(String))];
+}
+
+/**
+ * Descifra el voto probando las variantes de JID conocidas.
+ * WhatsApp (sobre todo en chats @lid) puede usar el JID con o sin dispositivo,
+ * o el LID en vez del número; el AAD/la clave cambian según eso. Probamos todas
+ * y devolvemos la primera que autentique correctamente.
+ */
+function decryptVoteAny(vote, { pollEncKey, pollMsgId, creationKey, voteMessage, stored }) {
+  const meId = sock?.user?.id || '';
+  const myLid = sock?.authState?.creds?.me?.lid || sock?.user?.lid || '';
+  const creators = uniqueCandidates([
+    creationKey?.participant,
+    creationKey?.participantPn,
+    creationKey?.participantAlt,
+    creationKey?.remoteJid,
+    stored?.jid,
+    myLid,
+    myLid && jidNormalizedUser(myLid),
+    sock?.user?.lidJid,
+    jidNormalizedUser(meId),
+    meId,
+  ]);
+  const voters = uniqueCandidates([
+    voteMessage?.key?.participant,
+    voteMessage?.key?.participantAlt,
+    voteMessage?.key?.senderPn,
+    voteMessage?.key?.remoteJidAlt,
+    voteMessage?.key?.remoteJid,
+    jidNormalizedUser(voteMessage?.key?.participant || ''),
+    jidNormalizedUser(voteMessage?.key?.senderPn || ''),
+    jidNormalizedUser(voteMessage?.key?.remoteJid || ''),
+  ]);
+
+  let lastErr;
+  for (const creator of creators) {
+    for (const voter of voters) {
+      try {
+        const result = decryptPollVote(vote, {
+          pollEncKey,
+          pollCreatorJid: creator,
+          pollMsgId,
+          voterJid: voter,
+        });
+        logger.info({ creator, voter }, '[WA] Voto de encuesta descifrado');
+        return result;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+  }
+  throw lastErr || new Error('Ninguna variante de JID descifró el voto');
+}
+
+loadSentPolls();
+
 
 // ── Límites para evitar loops infinitos de reconexión ─────────────────────────
 const MAX_CONFLICT_RETRIES = 5;      // Max intentos de 440 antes de cooldown largo
@@ -96,7 +202,12 @@ function startHealthCheck() {
   stopHealthCheck();
   lastPongTime = Date.now();
   healthCheckInterval = setInterval(async () => {
-    if (!sock || sessionStatus !== 'CONNECTED') return;
+    if (sessionStatus !== 'CONNECTED') return;
+    if (!sock) {
+      logger.error('[WA] Estado CONNECTED sin socket — reconectando');
+      await forceReconnect('SOCKET_MISSING');
+      return;
+    }
     const isOpen = typeof sock.ws?.isOpen === 'boolean' ? sock.ws.isOpen : true;
     if (!isOpen) {
       logger.error('[WA] Socket cerrado internamente — reconectando');
@@ -411,43 +522,60 @@ async function connect() {
         // con la copia del poll que enviamos y lo reenviamos al backend como texto.
         const pollUpdate = msg.message?.pollUpdateMessage;
         if (pollUpdate) {
+          const pollId = pollUpdate.pollCreationMessageKey?.id;
+          const stored = pollId ? sentPolls.get(pollId) : null;
           try {
-            const pollId = pollUpdate.pollCreationMessageKey?.id;
-            const stored = pollId ? sentPolls.get(pollId) : null;
             if (!stored) {
               // Encuesta anterior a un reinicio del servicio: no se puede descifrar el voto.
-              logger.warn({ pollId }, '[WA] Poll vote for unknown poll — asking customer to type the answer');
-              await askToTypeAnswer(msg.key.remoteJid);
+              logger.warn({ pollId }, '[WA] Voto de encuesta desconocida — se pide la respuesta por texto');
+              await askToTypeAnswer(msg.key.remoteJid, null);
               continue;
             }
-            if (stored) {
-              const pollEncKey = stored.message?.messageContextInfo?.messageSecret
-                || stored.messageContextInfo?.messageSecret;
-              if (pollEncKey) {
-                const vote = decryptPollVote(pollUpdate.vote, {
-                  pollEncKey,
-                  pollCreatorJid: jidNormalizedUser(sock.user.id),
-                  pollMsgId: pollId,
-                  voterJid: msg.key.remoteJid,
-                });
-                const hashToOption = new Map(
-                  stored.options.map(o => [sha256(Buffer.from(o)).toString(), o])
-                );
-                const selected = (vote.selectedOptions || [])
-                  .map(o => hashToOption.get(o.toString()))
-                  .filter(Boolean);
-                if (selected.length > 0) {
-                  const fake = { ...msg, message: { conversation: selected.join(', ') } };
-                  await webhookService.forwardIncomingMessage(fake, sock);
-                  logger.info({ pollId, selected }, '[WA] Poll vote forwarded');
-                }
-              } else {
-                logger.warn({ pollId }, '[WA] Poll vote without encryption key — cannot decrypt');
-              }
+
+            const pollEncKey = stored.message?.messageContextInfo?.messageSecret
+              || stored.messageContextInfo?.messageSecret;
+
+            if (!pollEncKey) {
+              logger.warn({ pollId }, '[WA] Encuesta sin clave de cifrado — no se puede descifrar');
+              await askToTypeAnswer(msg.key.remoteJid, stored);
+              continue;
+            }
+
+            const vote = decryptVoteAny(pollUpdate.vote, {
+              pollEncKey,
+              pollMsgId: pollId,
+              creationKey: pollUpdate.pollCreationMessageKey,
+              voteMessage: msg,
+              stored,
+            });
+
+            const hashToOption = new Map(
+              stored.options.map(o => [sha256(Buffer.from(o)).toString(), o])
+            );
+            const selected = (vote.selectedOptions || [])
+              .map(o => hashToOption.get(o.toString()))
+              .filter(Boolean);
+            if (selected.length > 0) {
+              const fake = { ...msg, message: { conversation: selected.join(', ') } };
+              await webhookService.forwardIncomingMessage(fake, sock);
+              logger.info({ pollId, selected }, '[WA] Voto de encuesta reenviado al backend');
+            } else {
+              logger.warn({ pollId }, '[WA] Voto sin opción reconocida');
+              await askToTypeAnswer(msg.key.remoteJid, stored);
             }
           } catch (err) {
-            logger.warn({ err: err.message, msgId: msg.key.id }, '[WA] Could not process poll vote');
-            await askToTypeAnswer(msg.key.remoteJid);
+            logger.warn(
+              {
+                err: err.message,
+                msgId: msg.key.id,
+                pollId,
+                creationKey: pollUpdate.pollCreationMessageKey,
+                voteKey: msg.key,
+                me: { id: sock?.user?.id, lid: sock?.authState?.creds?.me?.lid },
+              },
+              '[WA] No se pudo descifrar el voto de la encuesta',
+            );
+            await askToTypeAnswer(msg.key.remoteJid, stored);
           }
           continue;
         }
@@ -523,22 +651,31 @@ function scheduleReconnect() {
  * Desconectar manualmente (logout)
  */
 async function disconnect() {
-  try {
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    if (sock) {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+
+  if (sock) {
+    try {
       await sock.logout();
-      sock = null;
+    } catch (err) {
+      // El socket ya estaba cerrado (p. ej. el teléfono perdió la conexión): no es un error
+      // para el usuario. Cerramos a la fuerza y seguimos limpiando el estado.
+      logger.warn({ reason: err?.message }, '[WA] logout() failed — closing socket anyway');
+      try { sock.end(undefined); } catch (_) {}
     }
-    qrBase64 = null;
-    qrGeneratedAt = null;
-    consecutive515 = 0;
-    reset401Attempts = 0;
-    await setStatus('DISCONNECTED', { reason: 'MANUAL' });
-    logger.info('[WA] Disconnected manually');
-  } catch (err) {
-    logger.error({ err }, '[WA] Error during disconnect');
-    throw err;
+    sock = null;
   }
+
+  stopHealthCheck();
+  qrBase64 = null;
+  qrGeneratedAt = null;
+  consecutive515 = 0;
+  reset401Attempts = 0;
+  last401At = 0;
+  permanentDisconnect = false;
+
+  await setStatus('DISCONNECTED', { reason: 'MANUAL' });
+  logger.info('[WA] Disconnected manually');
 }
 
 /**
@@ -590,12 +727,18 @@ async function resetSession() {
  * Si un voto de encuesta no se pudo leer, el cliente no recibiría respuesta alguna.
  * Se le pide que escriba su respuesta; el borrador de la reserva sigue activo en el backend.
  */
-async function askToTypeAnswer(jid) {
+async function askToTypeAnswer(jid, stored) {
   try {
     if (!sock || sessionStatus !== 'CONNECTED' || !jid) return;
-    await sock.sendMessage(jid, {
-      text: 'No pude leer tu respuesta de la encuesta 😔. ¿Me la escribes por texto? Por ejemplo: "6 personas" o "sábado 24".',
-    });
+    let text = 'No pude leer tu respuesta de la encuesta 😔.\n\n';
+    if (stored?.options?.length) {
+      if (stored.name) text += `${stored.name}\n`;
+      text += stored.options.map((o, i) => `${i + 1}. ${o}`).join('\n');
+      text += '\n\nResponde con el número de la opción o escríbela con tus palabras.';
+    } else {
+      text += '¿Me la escribes por texto? Por ejemplo: "6 personas" o "12:30".';
+    }
+    await sock.sendMessage(jid, { text });
   } catch (err) {
     logger.warn({ err: err.message }, '[WA] Could not send poll fallback message');
   }
@@ -640,15 +783,14 @@ async function sendPollMessage(to, name, values, selectableCount = 1) {
     poll: { name, values, selectableCount: Math.max(1, Math.min(selectableCount, values.length)) },
   });
   sentPolls.set(result.key.id, {
+    name,
     message: result.message,
     messageContextInfo: result.messageContextInfo,
     options: values,
     jid,
     createdAt: Date.now(),
   });
-  // Limpieza simple: polls de más de 24 h ya no se necesitan para la demo.
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  for (const [id, p] of sentPolls) if (p.createdAt < cutoff) sentPolls.delete(id);
+  persistSentPolls();
   logger.info({ to: jid, msgId: result.key.id, options: values.length }, '[WA] Poll sent');
   return result;
 }

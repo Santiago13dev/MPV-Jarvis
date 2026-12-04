@@ -80,6 +80,10 @@ public class ReservationDraftEntity {
     @Column(name = "target_reservation_id")
     private UUID targetReservationId;
 
+    /** Tipo de persona: null (sin preguntar), "NATURAL" o "POLICIA" (miembro de la Policía Nacional). Se pregunta al empezar el flujo. */
+    @Column(name = "person_type", length = 10)
+    private String personType;
+
     /** Horas ofrecidas en el último mensaje, CSV "12:00,13:00" (para resolver "la primera"). */
     @Column(name = "offered_times", length = 255)
     private String offeredTimes;

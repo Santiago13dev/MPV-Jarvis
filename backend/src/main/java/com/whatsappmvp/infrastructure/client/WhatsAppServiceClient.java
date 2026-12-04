@@ -7,6 +7,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
@@ -115,12 +117,23 @@ public class WhatsAppServiceClient {
     }
 
     private void post(String path, Object body) {
-        buildClient().post()
-                .uri(path)
-                .bodyValue(body)
-                .retrieve()
-                .bodyToMono(Void.class)
-                .timeout(Duration.ofSeconds(10))
-                .block();
+        try {
+            buildClient().post()
+                    .uri(path)
+                    .bodyValue(body)
+                    .retrieve()
+                    .bodyToMono(Void.class)
+                    .timeout(Duration.ofSeconds(10))
+                    .block();
+        } catch (WebClientResponseException e) {
+            boolean notConnected = e.getStatusCode().value() == 503
+                    || e.getResponseBodyAsString().contains("WhatsApp not connected");
+            if (notConnected) {
+                throw new WhatsAppUnavailableException("WhatsApp no conectado: " + path, e);
+            }
+            throw e;
+        } catch (WebClientRequestException e) {
+            throw new WhatsAppUnavailableException("Servicio WhatsApp no responde: " + path, e);
+        }
     }
 }

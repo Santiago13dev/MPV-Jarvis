@@ -13,7 +13,8 @@ import java.math.BigDecimal;
  *
  * NORMAL: precio base (0 por defecto = solo guardar el espacio) + paquete de celebración si aplica.
  * VIP: valor fijo por el espacio completo + paquete de celebración si aplica.
- * El paquete cubre 1 homenajeado; cada homenajeado adicional suma extraHonoreePrice.
+ * Paquete de celebración (igual para NORMAL y VIP): celebrationPrice (decoración + postre,
+ * cubre 1 homenajeado) + extraHonoreePrice por cada homenajeado adicional.
  * El LLM jamás calcula ni decide el total.
  */
 @Component
@@ -30,9 +31,11 @@ public class ReservationPricing {
                 : safe(s.getNormalPrice());
 
         if (celebration != null && celebration.isCelebration()) {
+            int people = Math.max(1, honorees != null ? honorees : 1);
+            // Decoración + postre: $40.000 (cubre 1 homenajeado) + $10.000 por cada adicional.
+            // Aplica igual a NORMAL y VIP; el VIP ya sumó su base ($100.000 por reservar el espacio).
             total = total.add(safe(s.getCelebrationPrice()));
-            int extra = Math.max(0, (honorees != null ? honorees : 1) - 1);
-            total = total.add(safe(s.getExtraHonoreePrice()).multiply(BigDecimal.valueOf(extra)));
+            total = total.add(safe(s.getExtraHonoreePrice()).multiply(BigDecimal.valueOf(people - 1)));
         }
         return new PriceQuote(type, partySize, total, total, false);
     }

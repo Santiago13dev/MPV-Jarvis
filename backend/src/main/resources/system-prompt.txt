@@ -26,7 +26,8 @@ Usa SOLO esta información. NO inventes nada que no esté aquí.
 
 **Cancelación:** No hay devolución. El dinero queda para otra fecha.
 
-**Pagos:** Nequi, efectivo, transferencia, Llave.
+**Pagos en el restaurante:** efectivo, Llave, Nequi o transferencia.
+**Pago de reservas:** solo Llave, Nequi (mismo número, 314 261 7362) o transferencia. No se paga la reserva en efectivo.
 
 **Domicilios:** NO.
 

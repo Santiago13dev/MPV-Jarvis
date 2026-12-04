@@ -199,7 +199,7 @@ FAQS = [
     ),
     (
         "¿Cómo pago mi reserva?",
-        "Puedes pagar con Nequi, efectivo, transferencia o Llave. "
+        "Puedes pagar por Llave, Nequi o transferencia. "
         "El sistema te indica el paso a paso al reservar.",
         ["como pago mi reserva", "pagar mi reserva", "pago de reserva", "pagar la reserva"],
         76,
@@ -213,19 +213,19 @@ FAQS = [
     # ── Pagos y factura ──────────────────────────────────────────────────────
     (
         "¿Qué medios de pago reciben?",
-        "Recibimos Nequi, efectivo, transferencia y Llave. 💳",
+        "Recibimos Llave, Nequi y transferencia. 💳",
         ["medios de pago", "formas de pago", "metodos de pago", "pago", "pagar"],
         80,
     ),
     (
         "¿Aceptan Nequi?",
-        "Sí, aceptamos Nequi.",
+        "Sí, aceptamos Nequi al 314 261 7362 (Roberto), igual que Llave.",
         ["nequi"],
         82,
     ),
     (
         "¿Aceptan efectivo?",
-        "Sí, aceptamos efectivo.",
+        "Sí, en el restaurante aceptamos efectivo. Para reservar, el pago se hace solo por Llave, Nequi o transferencia.",
         ["efectivo"],
         82,
     ),
@@ -243,7 +243,7 @@ FAQS = [
     ),
     (
         "¿Aceptan tarjeta?",
-        "No manejamos tarjeta. Los medios disponibles son Nequi, efectivo, transferencia y Llave.",
+        "No manejamos tarjeta. En el restaurante puedes pagar en efectivo, Llave, Nequi o transferencia. Para reservar, el pago es por Llave, Nequi o transferencia.",
         ["tarjeta", "tarjetas", "datafono", "datáfono"],
         85,
     ),

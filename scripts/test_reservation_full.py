@@ -241,17 +241,17 @@ PHONES = {k: f"5730099930{i:02d}" for i, k in enumerate(
      "nopay", "hold", "human", "faq", "welcome", "location", "menu", "dedup", "lid", "rate",
      "modify", "name", "extra1", "extra2", "holiday", "normalmon"], start=1)}
 
-SAT = "2026-10-31"
-SUN = "2026-11-01"
-HOLIDAY_MONDAY = "2026-11-02"   # lunes festivo (Todos los Santos)
-NORMAL_MONDAY = "2026-11-09"    # lunes normal, cerrado
+SAT = "2026-11-14"
+SUN = "2026-11-15"
+HOLIDAY_MONDAY = "2026-11-16"   # lunes festivo (Independencia de Cartagena)
+NORMAL_MONDAY = "2026-11-23"    # lunes normal, cerrado
 
 
 def run_create_normal():
     print("\n" + "=" * 78 + "\nA. CREAR — normal en un solo mensaje\n" + "=" * 78)
     p = PHONES["normal1"]
     clean(p)
-    r = say(p, "reserva para 6 personas el 31 de octubre a las 12:30 a nombre de Carla Ruiz", "Carla")
+    r = say(p, "reserva para 6 personas el 14 de noviembre a las 12:30 a nombre de Carla Ruiz", "Carla")
     check_contains("A1. pide confirmación con resumen", r, "tengo estos datos", "deseas continuar", "6 personas", "$40.000")
     r2 = say(p, "sí", "Carla")
     check_contains("A2. confirma creación", r2, "registre tu reserva", "$40.000", "6 personas")
@@ -271,7 +271,7 @@ def run_create_normal():
     # ── V13: reserva normal sin celebración = sin costo ──────────────────────
     p2 = PHONES["normal2"]
     clean(p2)
-    r = send(p2, "reserva para 4 personas el 31 de octubre a las 12:00 a nombre de Luis Gómez", "Luis")
+    r = send(p2, "reserva para 4 personas el 14 de noviembre a las 12:00 a nombre de Luis Gómez", "Luis")
     check_contains("A13. pregunta motivo de celebración", r, "motivo de la reserva")
     r = send(p2, "no", "Luis")
     check_contains("A14. resumen sin costo", r, "sin costo", "4 personas")
@@ -284,7 +284,7 @@ def run_create_normal():
     # ── Encuesta de celebración: no deja la conversación atrapada ────────────
     p3 = PHONES["name"]
     clean(p3)
-    r = send(p3, "reserva para 4 personas el 31 de octubre a las 12:00", "Atrapado")
+    r = send(p3, "reserva para 4 personas el 14 de noviembre a las 12:00", "Atrapado")
     check_contains("A18. pide motivo", r, "motivo de la reserva")
     r = send(p3, "hola", "Atrapado")
     check_contains("A19. segunda oportunidad", r, "no entendi el motivo")
@@ -304,7 +304,7 @@ def run_create_steps():
     check_contains("B1. pide personas y día", r1, "cuantas personas", "que dia")
     r2 = say(p, "somos 4", "Diego")
     check_contains("B2. pide día", r2, "que dia")
-    r3 = say(p, "el 31 de octubre", "Diego")
+    r3 = say(p, "el 14 de noviembre", "Diego")
     check_contains("B3. ofrece horarios", r3, "disponibilidad", "11:30")
     r4 = say(p, "a las 11:30", "Diego")
     check_contains("B4. pide nombre", r4, "a nombre de quien")
@@ -329,7 +329,7 @@ def run_vip():
     clean(p)
     r1 = say(p, "¿tienen VIP?", "Valentina")
     check_contains("C1. info VIP", r1, "espacio vip privado", "$100.000", "hasta 15")
-    r2 = say(p, "para 10 personas el 31 de octubre", "Valentina")
+    r2 = say(p, "para 10 personas el 14 de noviembre", "Valentina")
     check_contains("C2. ofrece horarios", r2, "disponibilidad", "11:30")
     r3 = say(p, "a las 12:00", "Valentina")
     check_contains("C3. pide nombre", r3, "a nombre de quien")
@@ -361,14 +361,14 @@ def run_vip_limits():
     print("\n" + "=" * 78 + "\nD. VIP — capacidad y duplicado\n" + "=" * 78)
     p = PHONES["vipcap"]
     clean(p)
-    r = say(p, "quiero el VIP para 25 personas el 31 de octubre a las 12:00", "Grupo")
+    r = say(p, "quiero el VIP para 25 personas el 14 de noviembre a las 12:00", "Grupo")
     check_contains("D1. rechaza por capacidad VIP", r, "capacidad para hasta 15")
     check("D2. no crea reserva", reservation(p) is None, "creó reserva")
 
     p2 = PHONES["vipdup"]
     clean(p2)
     # El VIP de Valentina ya está reservado ese día: otra franja del mismo día tampoco se ofrece.
-    r2 = say(p2, "quiero el VIP para 6 personas el 31 de octubre a la 1:00", "Duplicado")
+    r2 = say(p2, "quiero el VIP para 6 personas el 14 de noviembre a la 1:00", "Duplicado")
     check_contains("D3. bloquea VIP ocupado todo el día", r2, "ya esta reservado", "asesor")
     check("D4. no crea duplicado", reservation(p2) is None, "creó reserva")
     conv = conversation(p2)
@@ -383,7 +383,7 @@ def run_normal_slot():
     print("\n" + "=" * 78 + "\nE. CREAR — hora inválida y reintento\n" + "=" * 78)
     p = PHONES["normal3"]
     clean(p)
-    r = say(p, "reserva para 5 personas el 31 de octubre a las 12:45", "Gabriela")
+    r = say(p, "reserva para 5 personas el 14 de noviembre a las 12:45", "Gabriela")
     check_contains("E1. rechaza hora inválida", r, "horarios", "11:30")
     check("E2. no crea aún", reservation(p) is None, "creó antes de confirmar")
     r2 = say(p, "a las 12:30", "Gabriela")
@@ -402,12 +402,12 @@ def run_normal_slot():
 def run_validations():
     print("\n" + "=" * 78 + "\nF. VALIDACIONES — personas, día, fecha, hora\n" + "=" * 78)
     cases = [
-        ("valid0", "reserva para 0 personas el 31 de octubre", ["numero de personas valido", "minimo 1"]),
-        ("valid50", "reserva para 50 personas el 31 de octubre", ["disponibilidad"]),
-        ("closed", "reserva para 4 personas el 30 de octubre", ["no tenemos servicio"]),
+        ("valid0", "reserva para 0 personas el 14 de noviembre", ["numero de personas valido", "minimo 1"]),
+        ("valid50", "reserva para 50 personas el 14 de noviembre", ["disponibilidad"]),
+        ("closed", "reserva para 4 personas el 13 de noviembre", ["no tenemos servicio"]),
         ("past", "reserva para 4 personas el 18 de octubre de 2025", ["ya paso"]),
-        ("time15", "reserva para 4 personas el 31 de octubre a las 3 de la tarde", ["horarios", "11:30"]),
-        ("time8", "reserva para 4 personas el 31 de octubre a las 8 de la mañana", ["horarios", "11:30"]),
+        ("time15", "reserva para 4 personas el 14 de noviembre a las 3 de la tarde", ["horarios", "11:30"]),
+        ("time8", "reserva para 4 personas el 14 de noviembre a las 8 de la mañana", ["horarios", "11:30"]),
     ]
     for key, msg, subs in cases:
         p = PHONES[key]
@@ -421,8 +421,8 @@ def run_holiday_monday():
     print("\n" + "=" * 78 + "\nF2. LUNES FESTIVOS — abren; lunes normales no\n" + "=" * 78)
     p = PHONES["holiday"]
     clean(p)
-    r = say(p, "reserva para 4 personas el lunes 2 de noviembre a las 12:00 a nombre de Ana Festiva", "Ana")
-    check_contains("F2.1 acepta lunes festivo", r, "tengo estos datos", "lunes 2 de noviembre", "12:00")
+    r = say(p, "reserva para 4 personas el lunes 16 de noviembre a las 12:00 a nombre de Ana Festiva", "Ana")
+    check_contains("F2.1 acepta lunes festivo", r, "tengo estos datos", "lunes 16 de noviembre", "12:00")
     r2 = say(p, "sí", "Ana")
     check_contains("F2.2 crea reserva de lunes festivo", r2, "registre tu reserva", "4 personas")
     res = reservation(p)
@@ -432,7 +432,7 @@ def run_holiday_monday():
 
     p2 = PHONES["normalmon"]
     clean(p2)
-    r3 = say(p2, "reserva para 4 personas el lunes 9 de noviembre a las 12:00", "Normal")
+    r3 = say(p2, "reserva para 4 personas el lunes 23 de noviembre a las 12:00", "Normal")
     check_contains("F2.5 cierra lunes normal", r3, "no tenemos servicio", "lunes festivos")
     check("F2.6 no crea lunes normal", reservation(p2) is None, "creó reserva")
 
@@ -440,8 +440,8 @@ def run_holiday_monday():
 def run_availability_and_get():
     print("\n" + "=" * 78 + "\nG. DISPONIBILIDAD Y CONSULTA DE RESERVA\n" + "=" * 78)
     for key, msg in [
-        ("avail1", "¿hay disponibilidad para 6 personas el 31 de octubre?"),
-        ("avail2", "¿tienen mesa para 6 el 31 de octubre?"),
+        ("avail1", "¿hay disponibilidad para 6 personas el 14 de noviembre?"),
+        ("avail2", "¿tienen mesa para 6 el 14 de noviembre?"),
     ]:
         p = PHONES[key]
         clean(p)
@@ -544,7 +544,7 @@ def run_receipt():
     print("\n" + "=" * 78 + "\nJ. COMPROBANTES DE PAGO\n" + "=" * 78)
     p = PHONES["receipt"]
     clean(p)
-    r = say(p, "reserva para 2 personas el 31 de octubre a las 13:00 a nombre de Rosa Pérez", "Rosa")
+    r = say(p, "reserva para 2 personas el 14 de noviembre a las 13:00 a nombre de Rosa Pérez", "Rosa")
     check_contains("J1. resumen", r, "2 personas", "$40.000")
     r2 = say(p, "sí", "Rosa")
     check_contains("J2. creada", r2, "registre tu reserva")
@@ -583,7 +583,7 @@ def run_receipt():
     # Rechazo de comprobante
     p3 = PHONES["extra1"]
     clean(p3)
-    r8 = say(p3, "reserva para 2 personas el 31 de octubre a las 11:30 a nombre de Pedro Ruiz", "Pedro")
+    r8 = say(p3, "reserva para 2 personas el 14 de noviembre a las 11:30 a nombre de Pedro Ruiz", "Pedro")
     check_contains("J14. resumen rechazo", r8, "2 personas")
     r9 = say(p3, "sí", "Pedro")
     check_contains("J15. creada rechazo", r9, "registre tu reserva")
@@ -620,7 +620,7 @@ def run_faqs():
         ("¿Hacen domicilios?", ["no contamos con servicio de domicilio"]),
         ("¿Cuál es el horario de atención?", ["sabados", "11:30"]),
         ("¿A qué hora abren?", ["sabados", "11:30"]),
-        ("¿Cuáles son los métodos de pago?", ["nequi", "efectivo", "transferencia", "llave"]),
+        ("¿Cuáles son los métodos de pago?", ["nequi", "transferencia", "llave"]),
         ("¿Cuánto cuesta la decoración?", ["$40.000"]),
         ("¿Cómo puedo hacer un pedido?", ["whatsapp"]),
         ("¿Emiten factura electrónica?", ["factura electronica"]),

@@ -146,6 +146,28 @@ public class ReservationMessages {
 
     // ── Preguntas por datos faltantes ─────────────────────────────────────
 
+    public String askReservationType() {
+        return "¡Claro! Con gusto te ayudo con tu reserva 😊 ¿Qué tipo de reserva quieres?\n\n"
+                + "• Reserva normal: " + operatingDaysText(ReservationType.NORMAL) + "\n"
+                + "• VIP privado: " + operatingDaysText(ReservationType.VIP) + ", máximo "
+                + settingsService.get().getVipCapacity() + " personas";
+    }
+
+    /** Primera pregunta del flujo: persona natural o miembro de la Policía Nacional. */
+    public String askPersonType() {
+        return "Antes de empezar, cuéntame: ¿tu reserva es para una *persona natural* o eres *miembro de la Policía Nacional*?";
+    }
+
+    /** Pregunta final: ¿se entendió todo o necesita un asesor? */
+    public String askAllClear() {
+        return "¿Se entendió todo o necesitas ayuda de un asesor?";
+    }
+
+    public String vipPartyTooLarge(int max) {
+        return "El espacio VIP privado es para máximo " + max + " personas. "
+                + "¿Para cuántas personas sería? Si son más, puedo ofrecerte una reserva normal: escribe *reserva normal*.";
+    }
+
     public String askEverything() {
         return "¡Claro! Con gusto te ayudo con tu reserva 😊 Cuéntame para cuántas personas y para qué día.\n\n"
                 + "• Reserva normal: " + operatingDaysText(ReservationType.NORMAL) + "\n"
@@ -160,7 +182,6 @@ public class ReservationMessages {
         return "¡Sí! Tenemos un espacio VIP privado 🥂\n\n"
                 + "• Capacidad: hasta " + s.getVipCapacity() + " personas\n"
                 + "• Valor: " + money(s.getVipPrice()) + " por el espacio completo (no por persona)\n"
-                + "• Solo hay un espacio VIP por día\n"
                 + "• Disponible " + operatingDaysText(ReservationType.VIP) + ", en los horarios de reserva\n"
                 + "• No permite mascotas ni personas con movilidad reducida\n\n"
                 + "¿Quieres reservarlo? Dime para cuántas personas y qué día te gustaría.";
@@ -188,7 +209,7 @@ public class ReservationMessages {
     }
 
     public String askDate(Integer partySize, ReservationType type) {
-        return "Claro. ¿Para qué día te gustaría? Atendemos " + operatingDaysText(type) + ".";
+        return "Claro. ¿Para qué día te gustaría? Reservamos " + operatingDaysText(type) + ".";
     }
 
     public String askDateAmbiguous(String note) {
@@ -200,7 +221,7 @@ public class ReservationMessages {
             return askWeekdayMismatch(note);
         }
         return "WEEKEND".equals(note)
-                ? "¿Prefieres el sábado o el domingo? Atendemos " + operatingDaysText(type) + "."
+                ? "¿Prefieres el sábado o el domingo? Reservamos " + operatingDaysText(type) + "."
                 : "Me mencionaste varias fechas. ¿Para cuál día quieres la reserva?";
     }
 
@@ -254,6 +275,14 @@ public class ReservationMessages {
     public String askHonorees() {
         return "¿Cuántos homenajeados son? El paquete incluye postre y decoración para 1 persona; "
                 + "cada homenajeado adicional suma " + money(settingsService.get().getExtraHonoreePrice()) + ".";
+    }
+
+    /** Pregunta explícita por la decoración y el postre (opcional, +$40.000). */
+    public String askDecoration() {
+        return "¿Quieres decoración y postre? 🎂 El paquete vale "
+                + money(settingsService.get().getCelebrationPrice())
+                + " e incluye el postre para 1 homenajeado; cada homenajeado adicional suma "
+                + money(settingsService.get().getExtraHonoreePrice()) + ".";
     }
 
     public String askName() {

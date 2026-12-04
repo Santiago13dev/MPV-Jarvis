@@ -17,6 +17,14 @@ function validateSecret(req, res, next) {
   next();
 }
 
+// Sin sesión activa el envío no puede salir: 503 para que el backend reintente en vez de perder el mensaje.
+router.use((req, res, next) => {
+  if (waClient.getStatus() !== 'CONNECTED') {
+    return res.status(503).json({ error: 'WhatsApp not connected', code: 'NOT_CONNECTED' });
+  }
+  next();
+});
+
 // POST /messages/send/text
 router.post('/send/text', validateSecret, async (req, res) => {
   const { to, text } = req.body;

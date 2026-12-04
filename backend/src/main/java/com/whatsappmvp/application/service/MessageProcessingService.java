@@ -10,6 +10,7 @@ import com.whatsappmvp.application.reservation.TextNormalizer;
 import com.whatsappmvp.config.AppProperties;
 import com.whatsappmvp.infrastructure.client.OpenAIServiceClient;
 import com.whatsappmvp.infrastructure.client.WhatsAppServiceClient;
+import com.whatsappmvp.infrastructure.client.WhatsAppUnavailableException;
 import com.whatsappmvp.infrastructure.persistence.entity.*;
 import com.whatsappmvp.infrastructure.persistence.jpa.*;
 import com.whatsappmvp.infrastructure.websocket.WebSocketEventPublisher;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -132,11 +134,7 @@ public class MessageProcessingService {
                     if (delayMs > 0) {
                         Thread.sleep(delayMs);
                     }
-                    whatsAppClient.sendText(ps.targetJid(), ps.text());
-                    if (ps.poll() != null) {
-                        whatsAppClient.sendPoll(ps.targetJid(), ps.poll().name(), ps.poll().options(),
-                                ps.poll().selectableCount());
-                    }
+                    sendWithRetry(ps);
                 } finally {
                     rateLimitService.releaseOutbound(phone);
                 }
@@ -144,7 +142,52 @@ public class MessageProcessingService {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
                 log.error("[Pipeline] Failed to send WhatsApp message to {}: {}", ps.targetJid(), e.getMessage());
+                markFailed(ps);
             }
+        }
+    }
+
+    /** Envía un paquete pendiente. Solo reintenta si WhatsApp no estaba conectado: así no se duplica nada. */
+    private void sendWithRetry(PendingSend ps) throws InterruptedException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                sendPacket(ps);
+                return;
+            } catch (WhatsAppUnavailableException e) {
+                if (attempt >= RETRY_WAITS_MS.length) {
+                    throw e;
+                }
+                log.warn("[Pipeline] WhatsApp no conectado; reintento {}/{} para {} en {}s",
+                        attempt + 1, RETRY_WAITS_MS.length, ps.targetJid(), RETRY_WAITS_MS[attempt] / 1000);
+                Thread.sleep(RETRY_WAITS_MS[attempt]);
+            }
+        }
+    }
+
+    private void sendPacket(PendingSend ps) {
+        if (ps.text() != null) {
+            whatsAppClient.sendText(ps.targetJid(), ps.text());
+        }
+        if (ps.poll() != null) {
+            whatsAppClient.sendPoll(ps.targetJid(), ps.poll().name(), ps.poll().options(),
+                    ps.poll().selectableCount());
+        }
+        if (ps.location() != null) {
+            whatsAppClient.sendLocation(ps.targetJid(), ps.location().latitude(),
+                    ps.location().longitude(), ps.location().name());
+        }
+    }
+
+    /** Un mensaje que no salió queda visible en el dashboard como FAILED (antes quedaba en QUEUED para siempre). */
+    private void markFailed(PendingSend ps) {
+        if (ps.messageId() == null) return;
+        try {
+            messageRepository.findById(ps.messageId()).ifPresent(m -> {
+                m.setStatus("FAILED");
+                messageRepository.save(m);
+            });
+        } catch (Exception e) {
+            log.warn("[Pipeline] No se pudo marcar como FAILED el mensaje {}: {}", ps.messageId(), e.getMessage());
         }
     }
 
@@ -234,14 +277,15 @@ public class MessageProcessingService {
         // ── PASO 5.45: Responder a oferta de asesor ──────────────────────────
         // Si la IA ofreció conectar con asesor y el cliente dice "si", ejecutar transferencia real
         if (ACTION_HUMAN_TRANSFER_OFFERED.equals(conversation.getPendingAction())) {
-            boolean isAccept = normalizedContent.equals("si") || normalizedContent.equals("sí") ||
-                    normalizedContent.equals("dale") || normalizedContent.equals("ok") ||
-                    normalizedContent.equals("claro") || normalizedContent.equals("por favor") ||
-                    normalizedContent.equals("si por favor") || normalizedContent.equals("sí por favor") ||
-                    normalizedContent.startsWith("si ") || normalizedContent.startsWith("sí ");
-            boolean isReject = normalizedContent.equals("no") || normalizedContent.equals("no gracias") ||
-                    normalizedContent.contains("no quiero") || normalizedContent.contains("olvídalo") ||
-                    normalizedContent.contains("olvidalo");
+            // Normalizado sin acentos ni puntuación: "Sí, necesito ayuda" → "si necesito ayuda".
+            String nAccent = TextNormalizer.normalize(content);
+            boolean isAccept = nAccent.equals("si") || nAccent.equals("dale") || nAccent.equals("ok") ||
+                    nAccent.equals("claro") || nAccent.equals("por favor") ||
+                    nAccent.startsWith("si ") || nAccent.contains("necesito ayuda") ||
+                    nAccent.contains("necesito un asesor") || nAccent.contains("si quiero");
+            boolean isReject = nAccent.equals("no") || nAccent.equals("no gracias") ||
+                    nAccent.contains("no quiero") || nAccent.contains("olvidalo") ||
+                    nAccent.startsWith("no ") || nAccent.contains("todo claro") || nAccent.contains("entendido");
 
             if (isAccept) {
                 log.info("[Pipeline] User accepted human transfer offer → executing transfer");
@@ -336,7 +380,7 @@ public class MessageProcessingService {
             log.info("[Pipeline] LOCATION request → sending restaurant location");
             String locationMsg = "📍 Estamos ubicados en:\n*BENDITO CHICHARRÓN*\nSibaté, Cundinamarca\n\nTe envío la ubicación exacta:";
             sendAndPersistResponse(conversation, remoteJid, locationMsg, ProcessedBy.SYSTEM, 0, pendingSends);
-            sendLocation(remoteJid, conversation,
+            queueLocation(conversation, remoteJid, pendingSends,
                     4.49083, -74.25944, "BENDITO CHICHARRÓN — Sibaté, Cundinamarca");
             return;
         }
@@ -381,26 +425,21 @@ public class MessageProcessingService {
             return;
         }
 
-        // ── PASO 6: Mensaje de bienvenida (solo el primer mensaje del contacto) ─
+        // ── PASO 6: Saludo de bienvenida (business_config.welcome_message) ──────
         // Va DESPUÉS de keywords/FAQ: si el primer mensaje es una pregunta con match,
         // se contesta. Si es pregunta sin match, se salta a la IA (paso 9) en vez de
         // devolver solo el saludo ("¿hacen domicilios?" no debe recibir el bienvenido).
-        if (firstEverContact && !looksLikeQuestion(content)) {
+        // El saludo configurado se manda también a quien ya había escrito antes: antes
+        // recibía un "¡Hola de nuevo!" seco en vez del mensaje cálido configurado.
+        if (!looksLikeQuestion(content) && (isGreeting(normalizedContent) || firstEverContact)) {
             String welcome = businessHoursService.getWelcomeMessage();
             sendAndPersistResponse(conversation, remoteJid, welcome, ProcessedBy.SYSTEM, 0, pendingSends);
 
-            // Enviar ubicación del restaurante solo en la bienvenida inicial
-            sendLocation(remoteJid, conversation,
+            // Ubicación del restaurante DESPUÉS del saludo
+            queueLocation(conversation, remoteJid, pendingSends,
                     4.49083, -74.25944, "BENDITO CHICHARRÓN — Sibaté, Cundinamarca");
 
             // NO continuar a IA — la bienvenida es la única respuesta
-            return;
-        }
-
-        // Un "Hola" de alguien que ya escribió antes no repite ubicación ni bienvenida completa.
-        if (!firstEverContact && isGreeting(normalizedContent)) {
-            sendAndPersistResponse(conversation, remoteJid,
-                    "¡Hola de nuevo! 👋 ¿En qué te puedo ayudar?", ProcessedBy.SYSTEM, 0, pendingSends);
             return;
         }
 
@@ -469,19 +508,6 @@ public class MessageProcessingService {
 
     // ── Métodos auxiliares ─────────────────────────────────────────────────────
 
-    private void sendLocation(String remoteJid, ConversationEntity conversation,
-                              double latitude, double longitude, String name) {
-        String targetJid = remoteJid != null && !remoteJid.isBlank()
-                ? remoteJid
-                : conversation.getContact().getPhone() + "@s.whatsapp.net";
-
-        try {
-            whatsAppClient.sendLocation(targetJid, latitude, longitude, name);
-        } catch (Exception e) {
-            log.error("[Pipeline] Failed to send location to {}: {}", targetJid, e.getMessage());
-        }
-    }
-
     private ContactEntity getOrCreateContact(String phone, String displayName) {
         return contactRepository.findByPhone(phone)
                 .orElseGet(() -> {
@@ -523,7 +549,25 @@ public class MessageProcessingService {
         return messageRepository.save(message);
     }
 
-    private record PendingSend(String targetJid, String text, Poll poll) {}
+    private record PendingSend(String targetJid, String text, Poll poll, Location location, UUID messageId) {
+        PendingSend(String targetJid, String text, Poll poll, Location location) {
+            this(targetJid, text, poll, location, null);
+        }
+    }
+
+    /** Esperas entre reintentos cuando el servicio de WhatsApp no está conectado (≈2 min en total). */
+    private static final long[] RETRY_WAITS_MS = {15_000, 30_000, 60_000};
+
+    private record Location(double latitude, double longitude, String name) {}
+
+    /** La ubicación va en la cola de envíos, después del texto, con su propio retraso humano. */
+    private void queueLocation(ConversationEntity conversation, String remoteJid, List<PendingSend> pendingSends,
+                               double latitude, double longitude, String name) {
+        String targetJid = remoteJid != null && !remoteJid.isBlank()
+                ? remoteJid
+                : conversation.getContact().getPhone() + "@s.whatsapp.net";
+        pendingSends.add(new PendingSend(targetJid, null, null, new Location(latitude, longitude, name), null));
+    }
 
     private void sendAndPersistResponse(ConversationEntity conversation, String remoteJid,
                                          String responseText, ProcessedBy processedBy, int tokensUsed,
@@ -557,7 +601,7 @@ public class MessageProcessingService {
                 conversation.getContact().getDisplayName()));
 
         // Cola para envío FUERA de la transacción (sleep + WhatsApp API)
-        pendingSends.add(new PendingSend(targetJid, responseText, poll));
+        pendingSends.add(new PendingSend(targetJid, responseText, poll, null, outbound.getId()));
     }
 
     private Map<String, Object> buildMessageEvent(MessageEntity msg, String phone, String name) {
@@ -709,7 +753,15 @@ public class MessageProcessingService {
         if (engineText.contains("VIP no manejamos")) return engineText;
         // La encuesta de celebración ya trae el precio del paquete: anteponer la FAQ de decoración
         // repetía la misma cifra dos veces ("$40.000..." + "el paquete incluye...").
-        if (engineText.contains("homenajeados") || engineText.contains("motivo de la reserva")) {
+        // Se cubren todas las preguntas de la encuesta (motivo, género, decoración y homenajeados).
+        if (engineText.contains("homenajeados") || engineText.contains("motivo de la reserva")
+                || engineText.contains("cumpleaños es de") || engineText.contains("decoración y postre")) {
+            return engineText;
+        }
+        // Respuesta a la encuesta ("2 homenajeados", "3 homenajeados"): NO es una pregunta lateral.
+        // Antes la FAQ "¿Qué incluye la celebración?" matcheaba la palabra "homenajeados" y se colaba
+        // justo cuando el cliente ya había respondido todo.
+        if (content != null && TextNormalizer.normalize(content).contains("homenajeado")) {
             return engineText;
         }
         var sideFaq = faqMatchingService.findMatch(content, MessageProcessingService::isReservationFaq, 3);

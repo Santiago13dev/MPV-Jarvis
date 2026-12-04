@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
-import { Subscription, EMPTY } from 'rxjs';
+import { Subscription, EMPTY, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ApiService } from '../../core/services/api.service';
 import { WebSocketService } from '../../core/services/websocket.service';
@@ -348,11 +348,14 @@ export class WhatsappStatusComponent implements OnInit, OnDestroy {
 
   disconnect(): void {
     if (!confirm('¿Deseas desconectar WhatsApp? Deberás escanear el QR nuevamente para reconectarte.')) return;
+    // Aunque el servicio responda error (p. ej. el socket ya estaba cerrado), refrescamos el
+    // estado real para que la pantalla no se quede congelada en "Conectando...".
     this.api.disconnectWhatsapp().pipe(
-      catchError(() => EMPTY)
+      catchError(() => of(null))
     ).subscribe(() => {
       this.status = 'DISCONNECTED';
       this.qrCode = null;
+      this.refreshStatus();
     });
   }
 

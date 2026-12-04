@@ -79,8 +79,11 @@ Pipeline order (two phases: DB work under per-phone lock, external calls outside
 10. Text-only filter (other media → human)
 11. **7A**: Keyword rules (`KeywordMatchingService`)
 12. **7B**: FAQ matching (`FaqMatchingService`)
-13. **6**: Welcome message — **only if it's still the first message AND it is not a question**
-    (`looksLikeQuestion()`); a question goes to AI instead of returning the greeting. Location is sent with it.
+13. **6**: Welcome message — `business_config.welcome_message` (**V18**), sent when the message is a
+    greeting (`hola`, `buenas…`) **or** it's still the contact's first message, as long as it is not a
+    question (`looksLikeQuestion()`); a question goes to AI instead of returning the greeting. Location
+    is sent right after. Returning contacts get the same configured greeting (the old hardcoded
+    "¡Hola de nuevo!" was removed).
 14. **8.5**: Timeout → transfer to human (skipped on the first message)
 15. **9**: AI fallback (OpenAI/Groq)
 
@@ -147,7 +150,7 @@ Transiciones validadas por `canTransitionTo()`; invalidas → excepción.
 
 **Motor de negocio (`ReservationService` — única vía de escritura)**
 - Cupo normal por slot con `pg_advisory_xact_lock`; el VIP además toma un lock por día (concurrencia segura), doble chequeo de idempotencia
-- Precios (`ReservationPricing`, única fuente de verdad): NORMAL = base 0 por defecto (**solo guardar el espacio**) + paquete de celebración; VIP = valor fijo por el espacio completo ($100.000 por defecto; **un solo espacio VIP por día**, no consume cupo NORMAL). Paquete de celebración: $40.000 para 1 homenajeado + $10.000 por adicional (`celebration_price` / `extra_honoree_price` en `restaurant_settings`)
+- Precios (`ReservationPricing`, única fuente de verdad): NORMAL = base 0 por defecto (**solo guardar el espacio**) + paquete de celebración; VIP = valor fijo por el espacio completo ($100.000 por defecto; **un solo espacio VIP por día**, no consume cupo NORMAL). Paquete de celebración (**igual para NORMAL y VIP**): $40.000 de decoración + postre (cubre 1 homenajeado) + $10.000 por cada homenajeado adicional (`celebration_price` / `extra_honoree_price` en `restaurant_settings`). La encuesta de reserva pregunta explícitamente "¿decoración y postre? sí/no" (`A_DECORATION`) antes de los homenajeados; "no" deja la reserva en `CelebrationType.NONE`. Las opciones de número de personas de NORMAL son 1..11 + "Más de 11"; el VIP usa rangos (1 a 5 / 5 a 8 / 8 a 15).
 - Crear / modificar (libera slot viejo, recalcula precio) / cancelar (soft, idempotente) / confirmar /
   recibo de pago (aceptar/rechazar) / expirar hold
 - Auditoría (`reservation_audit_log`) + eventos Spring (`ReservationNotificationService`)
@@ -214,6 +217,21 @@ docker logs wamvp_whatsapp --tail 20
 - `V12__one_vip_per_day.sql` — reemplaza el índice único VIP por franja por uno por día (el VIP es un solo
   espacio físico). Si ya hubiera VIP activos duplicados el mismo día, omite el índice único para no romper
   el despliegue; la aplicación los sigue bloqueando con un lock por día.
+- `V16`–`V20` — textos de medios de pago (solo Llave/Nequi/transferencia para reservas, efectivo sí en el
+  restaurante), saludo cálido (V18) y FAQ de "pago de reserva en efectivo" (V20).
+- `V21__add_identity_and_common_faqs.sql` — 15 FAQs nuevas: identidad ("no somos el restaurante del
+  tobogán de colores", no hay tobogán/zona de juegos), ubicación, ¿necesito reservar?, precio de la
+  reserva normal, qué incluye la celebración, grados/baby shower, eventos privados, precios del menú,
+  niños, sillas para bebés, menú infantil, para llevar, torta propia y vegetarianos. Todas condicionales
+  (NOT EXISTS) → seguras en producción.
+- `V22__faq_tuning_reservation_price_and_baby_chairs.sql` y `V23__faq_price_priority.sql` — ajuste del
+  matching de esas FAQs (el precio de reserva le ganaba a "pago en efectivo" y "cómo reservo"; las sillas
+  de bebé perdían contra la de niños).
+- `V24__payment_name_and_copy_fixes.sql` — titular de pago "Roberto Ruiz" (antes "Roberto"), se quita
+  "también puedes pagar por transferencia", se quita "solo uno por día" de los textos de VIP y la FAQ de
+  celebración deja de re-preguntar fecha/hora/personas.
+- `V25__events_faq_keyword_fix.sql` — quita la keyword suelta "privado" de "¿Hacen eventos privados?"
+  (matcheaba "reserva vip privado" y anteponía la FAQ de eventos a la pregunta de cuántas personas).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -286,7 +304,7 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ConversationEntity.java` — Has `pendingAction`, `pendingActionData`
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ReservationEntity.java` — Reservation model
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
-- `backend/src/main/resources/db/migration/V12__one_vip_per_day.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V25__events_faq_keyword_fix.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -345,6 +363,7 @@ respuestas con `psql`. Reportes: `/tmp/opencode/matrix_report.txt`, `/tmp/openco
 | "¿hacen domicilios?" no matcheaba keyword "domicilio" | singular/plural solo sumaba +1 | plural/singular con límite de palabra (+3) + raíz de 5 letras (+2) |
 | "reserva para 4 mediodía" → recibía la FAQ de horarios pegada | el singular derivado "dia" (3 letras) entraba por `contains()` dentro de "mediodia" | formas derivadas SIEMPRE con `matchesWholeWord()` (sin atajo ≤3); side-FAQ exige score ≥3 |
 | Tabla `reservation_drafts` crecía sin limite (76 filas en 1h de pruebas) | nadie borraba borradores de chats abandonados | `ReservationExpirationJob.purgeExpiredDrafts()` (cada 60s, TTL 30 min) |
+| "reserva normal" → "más de 11" respondía "el espacio VIP…" (alucinaba VIP) | "Más de 11" es respuesta de personas que el extractor no parsea como número → `x.isEmpty()` devolvía el recordatorio y caía a la IA, que inventaba VIP | `isPartyPollAnswer()`: "más de N" y "N a M personas" van al motor (pide el número exacto), no al recordatorio/IA |
 
 ### Flujos verificados end-to-end
 Crear (1 mensaje y por pasos), confirmar → `#`, modificar + confirmar cambio (precio recalculado),
@@ -548,6 +567,20 @@ docker compose -f docker-compose.prod.yml down -v
 ---
 
 ## WhatsApp Connection Troubleshooting
+
+### "Desconectar" congelaba el dashboard (fix 2026-11-12)
+
+Síntoma: al pulsar **Desconectar** la pantalla se quedaba en "Conectando…" y el bot dejaba de recibir
+mensajes aunque el estado siguiera diciendo `CONNECTED`.
+
+| Causa | Fix |
+|---|---|
+| `disconnect()` hacía `sock.logout()` sobre un socket ya cerrado → Baileys lanza `Connection Closed` (428) → el servicio devolvía **500** → el dashboard nunca actualizaba | `disconnect()` ya no lanza: si `logout()` falla cierra el socket a la fuerza, limpia el estado y deja `DISCONNECTED`; la ruta responde **200** con `warning` |
+| El health check hacía `if (!sock …) return;` → con estado `CONNECTED` y socket muerto no reconectaba nunca | si hay `CONNECTED` sin socket → `forceReconnect('SOCKET_MISSING')` |
+| La pantalla solo actualizaba si la petición era exitosa | el botón refresca el estado incluso con error (`catchError(() => of(null))` + `refreshStatus()`) |
+
+Para recuperar el bot sin escanear QR otra vez: `docker restart wamvp_whatsapp` (reconecta con las
+credenciales del volumen `wa_sessions`).
 
 ### QR estable (fix 2026-11-05)
 

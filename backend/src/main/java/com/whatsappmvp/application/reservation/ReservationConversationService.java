@@ -5,6 +5,7 @@ import com.whatsappmvp.application.reservation.AvailabilityModels.RequestCheck;
 import com.whatsappmvp.application.reservation.ReservationIntentExtractor.Context;
 import com.whatsappmvp.application.reservation.ReservationIntentExtractor.Extraction;
 import com.whatsappmvp.application.reservation.ReservationIntentExtractor.Intent;
+import com.whatsappmvp.application.service.HumanTransferService;
 import com.whatsappmvp.application.service.ReservationService;
 import com.whatsappmvp.application.service.ReservationService.CreateCommand;
 import com.whatsappmvp.application.service.ReservationService.ModifyCommand;
@@ -86,9 +87,11 @@ public class ReservationConversationService {
     private static final String A_CELEBRATION = "CELEBRATION";
     private static final String A_BIRTHDAY_GENDER = "BIRTHDAY_GENDER";
     private static final String A_HONOREES = "HONOREES";
+    private static final String A_DECORATION = "DECORATION";
     private static final String A_CONFIRM = "CONFIRM";
     private static final String A_RESERVATION = "RESERVATION";
     private static final String A_CHANGES = "CHANGES";
+    private static final String A_PERSON_TYPE = "PERSON_TYPE";
 
     private final ReservationDraftJpaRepository drafts;
     private final ReservationService reservationService;
@@ -99,6 +102,7 @@ public class ReservationConversationService {
     private final ReservationIntentExtractor extractor;
     private final ReceiptStorageService storage;
     private final ConversationJpaRepository conversationRepository;
+    private final HumanTransferService humanTransferService;
 
     // ══════════════════════════════════════════════════════════════════════
     // API pública
@@ -122,6 +126,7 @@ public class ReservationConversationService {
         RestaurantSettingsEntity s = settingsService.get();
         int pivot = s.getReservationStartTime().getHour();
         ReservationDraftEntity draft = activeDraft(conv.getId()).orElse(null);
+        text = pollOptionText(draft, text);
 
         Context ctx = new Context(draft != null ? draft.getAwaiting() : null, pivot,
                 draft != null && draft.getMode() == Mode.MODIFY, draft != null);
@@ -130,7 +135,8 @@ public class ReservationConversationService {
         // En la encuesta de celebración no hace falta: un fallo del proveedor añadía ruido
         // ("estoy teniendo dificultades") justo cuando el cliente está respondiendo el motivo.
         boolean surveyStep = draft != null && (A_CELEBRATION.equals(draft.getAwaiting())
-                || A_BIRTHDAY_GENDER.equals(draft.getAwaiting()) || A_HONOREES.equals(draft.getAwaiting()));
+                || A_BIRTHDAY_GENDER.equals(draft.getAwaiting()) || A_HONOREES.equals(draft.getAwaiting())
+                || A_DECORATION.equals(draft.getAwaiting()) || A_PERSON_TYPE.equals(draft.getAwaiting()));
         if (draft != null && x.isEmpty() && !surveyStep) {
             x = extractor.enrich(text, ctx, x);
         }
@@ -149,7 +155,7 @@ public class ReservationConversationService {
                     ReservationDraftEntity d = newDraft(conv, Mode.CREATE);
                     d.setReservationType(ReservationType.VIP);
                     // Conserva los datos que el cliente ya dio (personas, fecha, hora, nombre).
-                    applyCreateFields(d, x, null);
+                    applyCreateFields(d, x, null, text);
                     applyCelebrationFields(d, text, null);
                     return ask(d, A_TYPE, msg.vipRestrictionOffer(),
                             poll("¿Quieres una reserva normal?", List.of("Sí, reserva normal", "No")));
@@ -268,12 +274,11 @@ public class ReservationConversationService {
             case GENERAL_QUESTION -> {
                 // "¿tienen VIP?" / "¿cómo es el espacio privado?" no debe caer a la IA genérica:
                 // se informa el VIP y se arranca el flujo de reserva con el tipo ya elegido.
-                if (x.type() == ReservationType.VIP) {
+                // Pero una pregunta de HORARIO ("¿hasta qué hora va el servicio VIP?") es horario,
+                // no info del VIP: se deja pasar a la FAQ de horarios (sujeto a disponibilidad).
+                if (x.type() == ReservationType.VIP && !isHoursQuestion(text)) {
                     ReservationDraftEntity d = newDraft(conv, Mode.CREATE);
                     d.setReservationType(ReservationType.VIP);
-                    if (x.partySize() == null && !x.date().isResolved() && !x.time().hasTime()) {
-                        yield ask(d, A_PARTY, msg.vipInfo());
-                    }
                     Result next = advanceCreate(d, x, conv, phone, waId, s, text);
                     yield Result.reply(msg.vipInfo() + "\n\n" + next.text());
                 }
@@ -294,17 +299,25 @@ public class ReservationConversationService {
                 && (x.intent() == Intent.CANCEL_RESERVATION || x.intent() == Intent.MODIFY_RESERVATION)) {
             boolean modify = x.intent() == Intent.MODIFY_RESERVATION;
             List<ReservationEntity> existing = reservationService.findUpcomingActiveByPhone(phone);
-            deleteDraft(d);
-            if (existing.isEmpty()) {
-                return Result.reply(modify ? msg.noReservations() : msg.draftDiscarded());
+            // "cambiar a 6 personas" mientras confirma su reserva nueva: es un cambio del borrador,
+            // no de una reserva guardada. Sin reservas guardadas no hay nada más que gestionar.
+            if (!(modify && existing.isEmpty())) {
+                deleteDraft(d);
+                if (existing.isEmpty()) {
+                    return Result.reply(msg.draftDiscarded());
+                }
+                return startManage(conv, phone, x, s, modify);
             }
-            return startManage(conv, phone, x, s, modify);
         }
 
         // Otra pregunta (o texto que nadie entendió): se responde y se conserva el borrador
         boolean awaitingSurvey = A_CELEBRATION.equals(d.getAwaiting())
-                || A_BIRTHDAY_GENDER.equals(d.getAwaiting()) || A_HONOREES.equals(d.getAwaiting());
-        if (x.isEmpty() && !awaitingSurvey) {
+                || A_BIRTHDAY_GENDER.equals(d.getAwaiting()) || A_HONOREES.equals(d.getAwaiting())
+                || A_DECORATION.equals(d.getAwaiting()) || A_PERSON_TYPE.equals(d.getAwaiting());
+        // "Más de 11" o "1 a 5 personas" son respuestas a la pregunta de personas que el extractor
+        // no parsea como número: deben ir al motor, no al recordatorio/IA (que alucinaba VIP).
+        boolean partyPollAnswer = isPartyPollAnswer(d, text);
+        if (x.isEmpty() && !awaitingSurvey && !partyPollAnswer) {
             return Result.question(reminder(d));
         }
         if (awaitingSurvey && text != null && text.contains("?")) {
@@ -363,9 +376,9 @@ public class ReservationConversationService {
                                  String waId, RestaurantSettingsEntity s, String text) {
         String prev = d.getAwaiting();
 
-        // Encuestas con opción "Más de N": se pide el número exacto por texto.
+        // Encuestas con opción "Más de N" o rangos "1 a 5": se pide el número exacto por texto.
         String nText = TextNormalizer.normalize(text);
-        if (A_PARTY.equals(prev) && nText.contains("mas de")) {
+        if (A_PARTY.equals(prev) && (nText.contains("mas de") || nText.matches("\\d+\\s*a\\s*\\d+\\s*personas?"))) {
             d.setPartySize(null);
             return ask(d, A_PARTY, "¿Cuántas personas exactamente? Escribe solo el número.");
         }
@@ -374,11 +387,37 @@ public class ReservationConversationService {
             return ask(d, A_HONOREES, "¿Cuántos homenajeados exactamente? Escribe solo el número.");
         }
 
+        // Persona natural o miembro de la Policía Nacional (se pregunta al empezar el flujo).
+        if (A_PERSON_TYPE.equals(prev)) {
+            if (nText.contains("policia") || nText.contains("nacional") || nText.contains("miembro")) {
+                d.setPersonType("POLICIA");
+                deleteDraft(d);
+                return Result.reply(humanTransferService.transferToHuman(conv, "MIEMBRO_POLICIA", text));
+            }
+            if (nText.contains("natural") || nText.contains("personal")) {
+                d.setPersonType("NATURAL");
+            } else {
+                return ask(d, A_PERSON_TYPE, msg.askPersonType(),
+                        poll("¿Eres persona natural o miembro de la Policía Nacional?",
+                                List.of("Persona natural", "Miembro de la Policía Nacional")));
+            }
+        }
+
         // Respuestas cortas según lo último que se preguntó
         if (A_TYPE.equals(prev) && x.yes() && d.getReservationType() == ReservationType.VIP) {
             d.setReservationType(ReservationType.NORMAL);
         }
-        boolean changed = applyCreateFields(d, x, prev);
+        if (A_TYPE.equals(prev) && d.getReservationType() == null) {
+            if (nText.contains("vip") || nText.contains("privado")) {
+                d.setReservationType(ReservationType.VIP);
+            } else if (nText.contains("normal")) {
+                d.setReservationType(ReservationType.NORMAL);
+            }
+        }
+        if (A_PARTY.equals(prev) && d.getReservationType() == ReservationType.VIP && nText.contains("normal")) {
+            d.setReservationType(ReservationType.NORMAL);
+        }
+        boolean changed = applyCreateFields(d, x, prev, text);
         changed |= applyCelebrationFields(d, text, prev);
 
         // Encuesta de celebración: se da una segunda oportunidad y luego se cierra sola.
@@ -402,6 +441,8 @@ public class ReservationConversationService {
         }
         if (A_TIME.equals(prev) && !x.time().hasTime()) {
             LocalTime picked = pickOffered(d, x);
+            // Fallback: el cliente respondió "1", "2"... a la lista numerada (cuando la encuesta no se pudo leer)
+            if (picked == null) picked = pickOfferedByNumber(d, text);
             if (picked != null) {
                 d.setSlotTime(picked);
                 d.setOfferedTimes(null);
@@ -411,7 +452,7 @@ public class ReservationConversationService {
 
         // Abandonar / negar. "no" respondiendo a la encuesta de celebración significa "ninguna".
         boolean surveyAnswer = A_CELEBRATION.equals(prev) || A_BIRTHDAY_GENDER.equals(prev)
-                || A_HONOREES.equals(prev);
+                || A_HONOREES.equals(prev) || A_DECORATION.equals(prev) || A_PERSON_TYPE.equals(prev);
         if (x.discard() || (x.no() && !surveyAnswer && !A_TIME.equals(prev)
                 && !A_TIME_ANY.equals(prev) && !A_DATE.equals(prev))) {
             return discardCreate(d);
@@ -419,6 +460,12 @@ public class ReservationConversationService {
         if (x.no() && !surveyAnswer) {
             return ask(d, prev, "Entendido. Dime qué día u horario te funciona mejor, "
                     + "o escribe *cancelar* si prefieres dejarlo así.");
+        }
+
+        // Decoración y postre: "no" = solo guardar el espacio (sin decoración ni postre).
+        if (A_DECORATION.equals(prev) && x.no()) {
+            d.setCelebrationType(CelebrationType.NONE);
+            d.setHonorees(0);
         }
 
         if (x.date().status() == DateExpressionResolver.Status.AMBIGUOUS) {
@@ -437,15 +484,30 @@ public class ReservationConversationService {
             return handToHuman(d, conv, msg.partyTooLarge(maxParty));
         }
 
-        // ¿Qué falta? Solo se pregunta lo que no se sabe
-        boolean nothingYet = d.getPartySize() == null && d.getSlotDate() == null && d.getSlotTime() == null
-                && d.getReservationType() == null && d.getCustomerName() == null;
-        if (nothingYet) {
-            return ask(d, A_PARTY, msg.askEverything(), poll("¿Para cuántas personas?", partyOptions()));
+        // Primera pregunta de toda reserva: ¿persona natural o miembro de la Policía Nacional?
+        if (d.getPersonType() == null) {
+            return ask(d, A_PERSON_TYPE, msg.askPersonType(),
+                    poll("¿Eres persona natural o miembro de la Policía Nacional?",
+                            List.of("Persona natural", "Miembro de la Policía Nacional")));
         }
-        ReservationType type = d.getReservationType() != null ? d.getReservationType() : ReservationType.NORMAL;
+
+        // Segunda pregunta: tipo (normal o VIP). Define los días, el cupo y el precio.
+        if (d.getReservationType() == null) {
+            return ask(d, A_TYPE, msg.askReservationType(),
+                    poll("¿Qué tipo de reserva quieres?", List.of("Reserva normal", "VIP privado")));
+        }
+        int vipCap = s.getVipCapacity() != null ? s.getVipCapacity() : 15;
+        if (d.getReservationType() == ReservationType.VIP && d.getPartySize() != null && d.getPartySize() > vipCap) {
+            return ask(d, A_PARTY, msg.vipPartyTooLarge(vipCap), poll("¿Para cuántas personas?", vipPartyOptions(vipCap)));
+        }
+
+        // ¿Qué falta? Solo se pregunta lo que no se sabe
+        ReservationType type = d.getReservationType();
         if (d.getPartySize() == null) {
-            return ask(d, A_PARTY, msg.askPartySize(type), poll("¿Para cuántas personas?", partyOptions()));
+            List<String> opts = type == ReservationType.VIP
+                    ? vipPartyOptions(s.getVipCapacity() != null ? s.getVipCapacity() : 15)
+                    : partyOptions();
+            return ask(d, A_PARTY, msg.askPartySize(type), poll("¿Para cuántas personas?", opts));
         }
         if (d.getSlotDate() == null) {
             List<String> dates = dateOptions(type);
@@ -478,7 +540,7 @@ public class ReservationConversationService {
             return ask(d, A_TIME, msg.reasonText(c));
         }
 
-        // Encuesta de celebración (motivo y homenajeados) antes de pedir el nombre.
+        // Encuesta de celebración (motivo, decoración y homenajeados) antes de pedir el nombre.
         if (d.getCelebrationType() == null) {
             return ask(d, A_CELEBRATION, msg.askCelebration(),
                     poll("¿Cuál es el motivo?", celebrationOptions()));
@@ -488,8 +550,13 @@ public class ReservationConversationService {
                     poll("¿El cumpleaños es de...?", List.of("Hombre", "Mujer")));
         }
         if (d.getCelebrationType().isCelebration() && d.getHonorees() == null) {
-            return ask(d, A_HONOREES, msg.askHonorees(),
-                    poll("¿Cuántos homenajeados?", honoreeOptions()));
+            // Primero se confirma la decoración y postre (opcional, +$40.000) y luego los homenajeados.
+            if (A_DECORATION.equals(prev)) {
+                return ask(d, A_HONOREES, msg.askHonorees(),
+                        poll("¿Cuántos homenajeados?", honoreeOptions()));
+            }
+            return ask(d, A_DECORATION, msg.askDecoration(),
+                    poll("¿Quieres decoración y postre?", List.of("Sí", "No")));
         }
         if (d.getCelebrationType() == CelebrationType.NONE && d.getHonorees() == null) {
             d.setHonorees(0);
@@ -610,11 +677,28 @@ public class ReservationConversationService {
         return false;
     }
 
+    /** "Más de 11" o "1 a 5 personas": respuesta a la pregunta de personas que el extractor no
+     *  parsea como número. Debe ir al motor de reservas, no al recordatorio/IA. */
+    private boolean isPartyPollAnswer(ReservationDraftEntity d, String text) {
+        if (d == null || !A_PARTY.equals(d.getAwaiting()) || text == null) return false;
+        String n = TextNormalizer.normalize(text);
+        return n.contains("mas de") || n.matches("\\d+\\s*a\\s*\\d+\\s*personas?");
+    }
+
+    /** ¿La pregunta es de horario (hasta qué hora / horario / cierran)? Entonces no es info del VIP. */
+    private boolean isHoursQuestion(String text) {
+        if (text == null) return false;
+        String n = TextNormalizer.normalize(text);
+        return n.contains("hora") || n.contains("horario") || n.contains("cierran")
+                || n.contains("abren") || n.contains("atienden") || n.contains("hasta que")
+                || n.contains("hasta cuando");
+    }
+
     private boolean isNo(String n) {
         return n.matches(".*\\b(no|nop|nel|ninguna|ninguno)\\b.*");
     }
 
-    private boolean applyCreateFields(ReservationDraftEntity d, Extraction x, String prev) {
+    private boolean applyCreateFields(ReservationDraftEntity d, Extraction x, String prev, String text) {
         boolean changed = false;
         if (x.type() != null && x.type() != d.getReservationType()) {
             d.setReservationType(x.type());
@@ -622,8 +706,13 @@ public class ReservationConversationService {
         }
         // "1 homenajeado" o "2 personas" respondiendo a la encuesta de celebración NO son el tamaño del grupo.
         boolean surveyAnswer = A_CELEBRATION.equals(prev) || A_BIRTHDAY_GENDER.equals(prev)
-                || A_HONOREES.equals(prev);
-        if (!surveyAnswer && x.partySize() != null && !x.partySize().equals(d.getPartySize())) {
+                || A_HONOREES.equals(prev) || A_DECORATION.equals(prev) || A_PERSON_TYPE.equals(prev);
+        // "3 homenajeados" es cantidad de homenajeados, NO de personas: su número no debe pisar
+        // el tamaño de grupo ya confirmado (antes "3 homenajeados" dejaba el grupo en 3 personas).
+        boolean mentionsHonorees = text != null
+                && TextNormalizer.normalize(text).contains("homenajeado");
+        if (!surveyAnswer && !mentionsHonorees && x.partySize() != null
+                && !x.partySize().equals(d.getPartySize())) {
             d.setPartySize(x.partySize());
             changed = true;
         }
@@ -728,7 +817,13 @@ public class ReservationConversationService {
 
         if (o.ok() || o.duplicate()) {
             deleteDraft(d);
-            return Result.reply(msg.created(o.reservation()));
+            // Pregunta final: ¿se entendió todo o necesita un asesor? Si dice que sí, se transfiere
+            // (lo ejecuta el paso HUMAN_TRANSFER_OFFERED del pipeline).
+            conv.setPendingAction(HUMAN_OFFER_ACTION);
+            conv.setPendingActionData("{\"offer\":true}");
+            conversationRepository.save(conv);
+            return Result.reply(msg.created(o.reservation()) + "\n\n" + msg.askAllClear(),
+                    poll("¿Necesitas ayuda de un asesor?", List.of("Sí, necesito ayuda", "No, todo claro")));
         }
         // El cupo se ocupó entre el resumen y la confirmación: se vuelve a ofrecer lo real
         RequestCheck c = o.check();
@@ -1055,6 +1150,11 @@ public class ReservationConversationService {
         return options;
     }
 
+    private List<String> vipPartyOptions(int max) {
+        // VIP en rangos (máx. 15 por configuración): menos opciones, misma lógica de cupo.
+        return List.of("1 a 5 personas", "5 a 8 personas", "8 a " + Math.min(max, 15) + " personas");
+    }
+
     private List<String> celebrationOptions() {
         return List.of(
                 "Cumpleaños hombre",
@@ -1091,7 +1191,7 @@ public class ReservationConversationService {
             case A_TIME, A_TIME_ANY -> x.time().hasTime() || x.time().hasPeriod();
             case A_NAME -> x.customerName() != null;
             case A_TYPE -> x.type() != null;
-            case A_CELEBRATION, A_BIRTHDAY_GENDER, A_HONOREES -> true;
+            case A_CELEBRATION, A_BIRTHDAY_GENDER, A_HONOREES, A_DECORATION, A_PERSON_TYPE -> true;
             case A_RESERVATION -> x.reservationNumber() != null || x.ordinal() != 0;
             case A_CHANGES -> x.hasBookingData();
             default -> false;
@@ -1121,6 +1221,8 @@ public class ReservationConversationService {
                     + "o solo guardar el espacio.";
             case A_BIRTHDAY_GENDER -> "¿El cumpleaños es de hombre o de mujer?";
             case A_HONOREES -> "¿Cuántos homenajeados son?";
+            case A_DECORATION -> "¿Quieres decoración y postre?";
+            case A_PERSON_TYPE -> "¿Eres persona natural o miembro de la Policía Nacional?";
             case A_RESERVATION -> "¿Cuál reserva? Dime el número (por ejemplo #1001).";
             case A_CHANGES -> "¿Qué quieres cambiar: la fecha, la hora o el número de personas?";
             case A_CONFIRM -> d.getMode() == Mode.CREATE && d.getSlotDate() != null && d.getSlotTime() != null
@@ -1132,13 +1234,54 @@ public class ReservationConversationService {
     }
 
     /** Resuelve "la primera / la última / sí" contra las horas ofrecidas en el turno anterior. */
-    private LocalTime pickOffered(ReservationDraftEntity d, Extraction x) {
-        List<LocalTime> offered = parseTimes(d.getOfferedTimes());
+    private LocalTime pickOffered(ReservationDraftEntity d, Extraction x) {        List<LocalTime> offered = parseTimes(d.getOfferedTimes());
         if (offered.isEmpty()) return null;
         if (x.ordinal() == -1) return offered.get(offered.size() - 1);
         if (x.ordinal() > 0 && x.ordinal() <= offered.size()) return offered.get(x.ordinal() - 1);
         if (x.yes() && offered.size() == 1) return offered.get(0);
         return null;
+    }
+
+    /**
+     * Cuando la encuesta no llega (chats @lid) el cliente responde con el número de la opción
+     * mostrada como texto: se traduce a la etiqueta de esa opción para que el resto del flujo la entienda.
+     */
+    private String pollOptionText(ReservationDraftEntity d, String text) {
+        if (d == null || d.getAwaiting() == null || text == null) return text;
+        // Para preguntas numéricas (personas, homenajeados) el número es la respuesta literal,
+        // no el índice de la opción. Si lo mapeáramos ("12" → "Más de 11"), la pregunta de
+        // "cuántas personas exactamente" entraba en bucle sin registrar el número.
+        if (A_PARTY.equals(d.getAwaiting()) || A_HONOREES.equals(d.getAwaiting())) return text;
+        String n = TextNormalizer.normalize(text).trim();
+        if (!n.matches("\\d{1,2}")) return text;
+        List<String> options = switch (d.getAwaiting()) {
+            case A_CELEBRATION -> celebrationOptions();
+            case A_BIRTHDAY_GENDER -> List.of("Hombre", "Mujer");
+            case A_DECORATION -> List.of("Sí", "No");
+            case A_PERSON_TYPE -> List.of("Persona natural", "Miembro de la Policía Nacional");
+            case A_CONFIRM -> List.of("Sí", "No");
+            case A_TYPE -> d.getReservationType() == null
+                    ? List.of("Reserva normal", "VIP privado")
+                    : List.of("Sí, reserva normal", "No");
+            case A_DATE -> dateOptions(d.getReservationType() != null ? d.getReservationType() : ReservationType.NORMAL);
+            default -> List.of();
+        };
+        int idx = Integer.parseInt(n);
+        return idx >= 1 && idx <= options.size() ? options.get(idx - 1) : text;
+    }
+
+    /**
+     * "1", "2"... contra la lista numerada de horas ofrecidas.
+     * Es el camino de respaldo cuando la encuesta (poll) no se pudo descifrar y el bot
+     * mandó las opciones como texto.
+     */
+    private LocalTime pickOfferedByNumber(ReservationDraftEntity d, String text) {
+        if (text == null) return null;
+        String n = TextNormalizer.normalize(text).trim();
+        if (!n.matches("\\d{1,2}")) return null;
+        List<LocalTime> offered = parseTimes(d.getOfferedTimes());
+        int idx = Integer.parseInt(n);
+        return idx >= 1 && idx <= offered.size() ? offered.get(idx - 1) : null;
     }
 
     private List<LocalTime> filterPeriod(List<LocalTime> slots, TimeExpressionResolver.Period p) {

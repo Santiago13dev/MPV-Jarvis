@@ -35,9 +35,9 @@ class ReservationPricingAndStatusTest {
     }
 
     @Test
-    void vipCelebrationAddsThePackageToTheSpacePrice() {
-        var q = pricing.quote(ReservationType.VIP, 15, CelebrationType.FIRST_COMMUNION, 2, settings);
-        assertThat(q.totalPrice()).isEqualByComparingTo("150000"); // 100.000 + 40.000 + 10.000
+    void vipCelebrationChargesBasePlusDecorationAndExtraHonorees() {
+        var q = pricing.quote(ReservationType.VIP, 15, CelebrationType.FIRST_COMMUNION, 3, settings);
+        assertThat(q.totalPrice()).isEqualByComparingTo("160000"); // 100.000 (espacio) + 40.000 (decoración) + 2 × 10.000
     }
 
     @Test

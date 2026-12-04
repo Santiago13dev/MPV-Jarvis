@@ -150,6 +150,7 @@ public class HumanTransferService {
             case "FRUSTRATION" -> "Veo que estás molesto/a. Voy a conectarte con un asesor que te pueda ayudar mejor. Un momento. 🙋";
             case "TIMEOUT" -> "Parece que necesitas más ayuda. Te comunico con un asesor humano. Un momento. 🙋";
             case "AI_OFFER_ACCEPTED" -> "¡Claro! Te comunico con un asesor ahora mismo. Un momento por favor. 🙋";
+            case "MIEMBRO_POLICIA" -> "Perfecto, para miembros de la Policía Nacional te atiende directamente un asesor. Un momento por favor. 🙋";
             default -> "Un asesor te atenderá muy pronto. Un momento por favor. 🙋";
         };
     }
