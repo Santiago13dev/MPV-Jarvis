@@ -13,7 +13,7 @@ Angular (4200) → Nginx (80) → Spring Boot (8080) → PostgreSQL (5432)
 - **Docker volume**: `wa_sessions:/app/sessions` (persists WhatsApp credentials)
 - **Bot phone number**: `573123197433`
 - **Client phone**: `48301856550957` (Santiago, sends from WhatsApp Web → produces `remoteJid: 48301856550957@lid`)
-- **VPS**: Hostinger, path `/opt/MPV-Jarvis`
+- **VPS**: Hostinger `187.4.214.2`, dominio **https://benditochicharron.tech** (HTTPS Let's Encrypt), path `/opt/MPV-Jarvis`
 - **Repository**: `https://github.com/Santiago13dev/MPV-Jarvis`
 
 ---
@@ -474,6 +474,25 @@ chmod +x scripts/*.sh
 
 # Desplegar (automático con backup)
 bash scripts/deploy.sh
+```
+
+### Servidor actual (2026-12-04)
+
+- **VPS**: Hostinger `187.4.214.2` (Ubuntu 24.04, 2 vCPU, 8 GB RAM), path `/opt/MPV-Jarvis`
+- **Dominio**: `benditochicharron.tech` + `www` (registro A → `187.4.214.2` en Hostinger DNS)
+- **HTTPS**: Let's Encrypt (certbot 2.9, webroot `infrastructure/certbot-webroot`) con
+  renovación automática (`certbot.timer`). Deploy hook: `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh`
+  (`docker exec wamvp_nginx nginx -s reload`).
+- **Nginx**: `infrastructure/nginx/conf.d/whatsapp-mvp.prod.conf` (HTTP→HTTPS 301 + ACME challenge).
+  El conf de desarrollo quedó en `infrastructure/nginx/dev/` (no se monta en producción).
+- **SSH**: llave `~/.ssh/fresquitox_deploy` instalada en el VPS (root).
+
+```bash
+# Actualizar el VPS tras un push
+ssh -i ~/.ssh/fresquitox_deploy root@187.4.214.2
+cd /opt/MPV-Jarvis && git pull
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml restart backend   # si hay migraciones nuevas
 ```
 
 ### Archivos de producción

@@ -12,3 +12,7 @@ Thumbs.db
 nginx_ssl/
 __pycache__/
 *.pyc
+
+# Webroot de certbot (certificados se generan en el VPS)
+infrastructure/certbot-webroot/*
+!infrastructure/certbot-webroot/.gitkeep
