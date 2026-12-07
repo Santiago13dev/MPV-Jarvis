@@ -59,6 +59,7 @@ export class PushNotificationService implements OnDestroy {
 
   private registration?: ServiceWorkerRegistration;
   private wsSub?: Subscription;
+  private config?: PushConfig;
 
   constructor(
     private http: HttpClient,
@@ -90,6 +91,10 @@ export class PushNotificationService implements OnDestroy {
     } catch (e) {
       console.warn('[Push] No se pudo registrar el service worker', e);
     }
+
+    // Deja la llave VAPID lista para que el clic en "Activar" sea inmediato
+    // (iOS exige que la petición de permiso ocurra dentro del gesto del usuario).
+    await this.loadConfig();
 
     // Escucha mensajes del service worker (clic en notificación → navegar)
     navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
@@ -137,11 +142,11 @@ export class PushNotificationService implements OnDestroy {
         return { ok: false, message: 'Permiso de notificaciones denegado. Habilítalo en los ajustes del navegador.' };
       }
 
-      const config = await this.http.get<any>(`${PushNotificationService.API}/config`).toPromise();
-      const cfg: PushConfig = config?.data;
-      if (!cfg?.enabled || !cfg.publicKey) {
+      const config = this.config ?? (await this.loadConfig());
+      if (!config) {
         return { ok: false, message: 'El servidor no tiene las notificaciones configuradas (VAPID).' };
       }
+      const cfg: PushConfig = config;
 
       const registration = await this.registerWorker();
       const existing = await registration.pushManager.getSubscription();
@@ -219,6 +224,20 @@ export class PushNotificationService implements OnDestroy {
     this.registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     await navigator.serviceWorker.ready;
     return this.registration;
+  }
+
+  private async loadConfig(): Promise<PushConfig | null> {
+    try {
+      const res: any = await this.http.get(`${PushNotificationService.API}/config`).toPromise();
+      const cfg: PushConfig = res?.data;
+      if (cfg?.enabled && cfg.publicKey) {
+        this.config = cfg;
+        return cfg;
+      }
+    } catch {
+      /* sin conexión o sin JWT todavía: se reintenta al activar */
+    }
+    return null;
   }
 
   private async getExistingSubscription(): Promise<PushSubscription | null> {
