@@ -85,6 +85,11 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_PHONE: ${ADMIN_PHONE:-}
+      # Notificaciones Web Push (dashboard instalado como app)
+      PUSH_ENABLED: ${PUSH_ENABLED:-true}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@benditochicharron.tech}
     volumes:
       - backend_uploads:/app/uploads
     networks:

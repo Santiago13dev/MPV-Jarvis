@@ -6,6 +6,7 @@ node_modules/
 sessions/
 dist/
 target/
+.angular/
 *.class
 .DS_Store
 Thumbs.db

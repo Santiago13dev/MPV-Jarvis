@@ -16,6 +16,7 @@ public class AppProperties {
     private RateLimit rateLimit = new RateLimit();
     private Uploads uploads = new Uploads();
     private Outbound outbound = new Outbound();
+    private Push push = new Push();
 
     @Data
     public static class Jwt {
@@ -69,5 +70,18 @@ public class AppProperties {
         private long delayMaxMs = 10000;
         /** Espera mínima entre mensajes al mismo usuario (anti-flood). Local: 200ms. */
         private long minDelayMs = 5000;
+    }
+
+    /**
+     * Web Push (notificaciones del dashboard instalado como app).
+     * Las llaves VAPID se generan una vez por despliegue; si cambian,
+     * los dispositivos deben volver a suscribirse.
+     */
+    @Data
+    public static class Push {
+        private boolean enabled = true;
+        private String publicKey;
+        private String privateKey;
+        private String subject = "mailto:admin@benditochicharron.tech";
     }
 }

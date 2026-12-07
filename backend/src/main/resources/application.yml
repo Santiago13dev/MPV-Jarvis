@@ -96,3 +96,11 @@ app:
     delay-min-ms: ${OUTBOUND_DELAY_MIN_MS:5000}
     delay-max-ms: ${OUTBOUND_DELAY_MAX_MS:10000}
     min-delay-ms: ${OUTBOUND_MIN_DELAY_MS:5000}
+
+  # ── Notificaciones Web Push del dashboard ───────────────────────────────────
+  # Llaves VAPID (P-256, base64url). Sin ellas las notificaciones quedan apagadas.
+  push:
+    enabled: ${PUSH_ENABLED:true}
+    public-key: ${VAPID_PUBLIC_KEY:}
+    private-key: ${VAPID_PRIVATE_KEY:}
+    subject: ${VAPID_SUBJECT:mailto:admin@benditochicharron.tech}

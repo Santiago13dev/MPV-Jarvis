@@ -168,6 +168,29 @@ Transiciones validadas por `canTransitionTo()`; invalidas → excepción.
 ### Angular Budget Fix
 - `angular.json` → `anyComponentStyle`: `maximumWarning` 6kb, `maximumError` 8kb (el dashboard de reservas y el sidebar superan los 4kb)
 
+### Notificaciones push del dashboard (PWA)
+
+- El dashboard se instala como app: `frontend/public/manifest.webmanifest` + iconos en
+  `frontend/public/icons/` + service worker `frontend/public/sw.js` (se sirve en `/sw.js`).
+  `angular.json` copia `public/**` a la raíz del build.
+- **iOS 16.4+**: las notificaciones push solo funcionan si la web se agrega a la pantalla de inicio
+  (Compartir → “Agregar a inicio”) y el permiso se acepta **desde la app instalada**. En una pestaña
+  de Safari no aparecen; el panel muestra esa advertencia.
+- Web Push estándar: VAPID + AES128GCM con `nl.martijndwars:web-push` (+ BouncyCastle y jose4j).
+  Las suscripciones viven en `push_subscriptions` (V35); las expiradas (HTTP 404/410) se borran solas.
+- Endpoints (requieren JWT como el resto del dashboard):
+  `GET /api/push/config`, `POST /api/push/subscriptions`, `POST /api/push/unsubscribe`,
+  `POST /api/push/test`.
+- `MessageProcessingService` llama `PushNotificationService.notifyIncomingMessage()` en cada mensaje
+  **entrante** (throttle de 8 s por conversación). El service worker no muestra nada si el dashboard
+  está abierto y enfocado (el WebSocket ya actualiza la pantalla); al tocar la notificación abre
+  `/conversations/{id}`.
+- Llaves: `bash scripts/gen-vapid-keys.sh` → pegar `PUSH_ENABLED`, `VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` en el `.env`. Son estables por despliegue: si cambian, cada
+  dispositivo debe volver a activar las notificaciones desde la campana del topbar.
+- UI: campana en el topbar → activar / desactivar / enviar prueba. Fallback en escritorio: si el
+  navegador no tiene push activo, se usa `Notification` desde la página mientras el dashboard está abierto.
+
 ---
 
 ## Rebuild Commands (VPS)

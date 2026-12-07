@@ -70,6 +70,7 @@ public class MessageProcessingService {
     private final WhatsAppServiceClient whatsAppClient;
     private final WebSocketEventPublisher wsPublisher;
     private final HumanTransferService humanTransferService;
+    private final PushNotificationService pushNotificationService;
     private final AppProperties props;
 
     private final ContactJpaRepository contactRepository;
@@ -265,6 +266,14 @@ public class MessageProcessingService {
         // Publicar evento al dashboard
         wsPublisher.publishNewMessage(buildMessageEvent(inboundMessage, phone, displayName));
         wsPublisher.publishConversationUpdate(buildConversationEvent(conversation));
+
+        // Notificación push al celular/PC del operador (aunque la app esté cerrada)
+        try {
+            pushNotificationService.notifyIncomingMessage(
+                    conversation, displayName, phone, content, messageType, isNewConversation[0]);
+        } catch (Exception e) {
+            log.debug("[Pipeline] Push notification skipped: {}", e.getMessage());
+        }
 
         // ── PASO 5: Si está en HUMAN_TAKEOVER, no automatizar ─────────────────
         if (ConversationStatus.HUMAN_TAKEOVER.equals(conversation.getStatus())) {

@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { AuthService } from '../../core/auth/auth.service';
 import { WebSocketService } from '../../core/services/websocket.service';
+import { PushNotificationService } from '../../core/services/push-notification.service';
 
 @Component({
   selector: 'app-dashboard-layout',
@@ -49,13 +50,16 @@ import { WebSocketService } from '../../core/services/websocket.service';
 export class DashboardLayoutComponent implements OnInit {
   constructor(
     private authService: AuthService,
-    private wsService: WebSocketService
+    private wsService: WebSocketService,
+    private pushService: PushNotificationService
   ) {}
 
   ngOnInit(): void {
     const token = this.authService.getToken();
     if (token) {
       this.wsService.connect(token);
+      // Registrar service worker + sincronizar suscripción push existente
+      this.pushService.init().catch(() => undefined);
     }
   }
 }
