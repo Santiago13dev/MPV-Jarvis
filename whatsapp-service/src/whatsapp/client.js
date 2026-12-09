@@ -198,6 +198,12 @@ async function setStatus(newStatus, extra = {}) {
 }
 
 // ── Health Check: detectar socket muerto sin generar falsos positivos ────────
+// No basta con mirar sock.ws.isOpen: cuando WhatsApp cierra la conexión por su lado
+// (códigos 428/500, red móvil caída, etc.) el socket puede seguir "abierto" para el
+// cliente y el bot queda mudo pero el dashboard sigue diciendo CONNECTED.
+// Por eso se hace una prueba activa al servidor (onWhatsApp) con timeout.
+const HEALTH_PROBE_TIMEOUT_MS = 15_000;
+
 function startHealthCheck() {
   stopHealthCheck();
   lastPongTime = Date.now();
@@ -208,13 +214,32 @@ function startHealthCheck() {
       await forceReconnect('SOCKET_MISSING');
       return;
     }
+
     const isOpen = typeof sock.ws?.isOpen === 'boolean' ? sock.ws.isOpen : true;
     if (!isOpen) {
       logger.error('[WA] Socket cerrado internamente — reconectando');
       await forceReconnect('SOCKET_CLOSED');
       return;
     }
-    lastPongTime = Date.now();
+
+    // Prueba activa: si el servidor no responde en 15s, el socket está zombi.
+    try {
+      const ownNumber = (sock.user?.id || '').split(':')[0];
+      const jid = ownNumber ? `${ownNumber}@s.whatsapp.net` : null;
+      if (!jid) throw new Error('sin número propio');
+
+      const result = await Promise.race([
+        sock.onWhatsApp(jid),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('sin respuesta del servidor (15s)')), HEALTH_PROBE_TIMEOUT_MS)
+        ),
+      ]);
+      if (!Array.isArray(result)) throw new Error('respuesta inválida');
+      lastPongTime = Date.now();
+    } catch (err) {
+      logger.warn({ err: err?.message }, '[WA] La conexión no responde — reconectando');
+      await forceReconnect('HEALTH_PROBE_FAILED');
+    }
   }, HEALTH_CHECK_INTERVAL_MS);
 }
 
@@ -224,6 +249,20 @@ function stopHealthCheck() {
     healthCheckInterval = null;
   }
 }
+
+// Perro guardián independiente del socket: si el estado dice CONNECTED pero el
+// health check dejó de dar señales (o nunca arrancó), fuerza una reconexión.
+setInterval(() => {
+  if (permanentDisconnect) return;
+  if (sessionStatus !== 'CONNECTED') return;
+  if (!sock) {
+    forceReconnect('WATCHDOG_NO_SOCKET').catch(() => {});
+    return;
+  }
+  if (Date.now() - lastPongTime > 3 * 60 * 1000) {
+    forceReconnect('WATCHDOG_STALE').catch(() => {});
+  }
+}, 60_000);
 
 async function forceReconnect(reason) {
   logger.warn({ reason }, '[WA] Force reconnect triggered');
@@ -238,22 +277,12 @@ async function forceReconnect(reason) {
   reconnectTimer = setTimeout(connect, 3000);
 }
 
-// ── Notificar al admin cuando la conexión se cae ─────────────────────────────
-async function notifyAdminDisconnect(reason) {
-  try {
-    const adminPhone = config.adminPhone;
-    if (!adminPhone || adminPhone === '') return;
-    // Notificar via webhook al backend para que envíe alerta
-    await webhookService.notifyStatusChange({
-      status: 'DISCONNECTED',
-      reason: reason,
-      alert: true,
-      adminPhone: adminPhone,
-    });
-    logger.info({ adminPhone, reason }, '[WA] Admin disconnect notification sent');
-  } catch (err) {
-    logger.warn({ err }, '[WA] Could not notify admin of disconnect');
-  }
+// ── Aviso de desconexión ─────────────────────────────────────────────────────
+// Antes se enviaba al backend un webhook con status DISCONNECTED. Eso pisaba el
+// estado real (CONNECTING/RECONNECTING) y el backend no usa `alert` para nada.
+// El estado se informa con setStatus(), así que aquí solo se registra el motivo.
+function notifyAdminDisconnect(reason) {
+  logger.warn({ reason }, '[WA] Conexión caída — se intentará reconectar automáticamente');
 }
 
 /**
@@ -271,7 +300,8 @@ async function connect() {
     logger.warn('[WA] connect() ya está en curso — se ignora la llamada duplicada');
     return;
   }
-  if (sock && sessionStatus === 'CONNECTED') {
+  const socketOpen = sock && (typeof sock.ws?.isOpen === 'boolean' ? sock.ws.isOpen : true);
+  if (sock && socketOpen && sessionStatus === 'CONNECTED') {
     logger.info('[WA] Ya hay una sesión conectada — connect() omitido');
     return;
   }
@@ -387,8 +417,21 @@ async function connect() {
         stopHealthCheck();
 
         logger.warn({ statusCode }, '[WA] Connection closed');
-        // Notificar al admin de la desconexión
-        await notifyAdminDisconnect(`Code: ${statusCode || 'unknown'}`);
+
+        // Soltar SIEMPRE el socket muerto antes de nada. Si se deja la referencia,
+        // connect() cree que la sesión sigue viva ("Ya hay una sesión conectada")
+        // y el bot queda mudo para siempre con el dashboard en CONNECTED.
+        const deadSock = sock;
+        sock = null;
+        qrBase64 = null;
+        qrGeneratedAt = null;
+        try { deadSock?.end(undefined); } catch (_) {}
+
+        // El estado real deja de ser CONNECTED de inmediato (y así connect() no se omite).
+        await setStatus('CONNECTING', { reason: `RECONNECT_${statusCode || 'UNKNOWN'}` });
+
+        // Aviso (solo log): el estado real ya se informó con setStatus('CONNECTING')
+        notifyAdminDisconnect(`Code: ${statusCode || 'unknown'}`);
 
         // 401 = Logged Out — credenciales inválidas. Se regenera el QR, pero con límite:
         // si WhatsApp sigue cerrando la sesión, reintentar en bucle empeora el bloqueo.
