@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Notificaciones Web Push del dashboard.
@@ -48,12 +49,15 @@ public class PushNotificationService {
     /** Anti-flood: no repetir notificación de la misma conversación antes de este tiempo. */
     private static final long THROTTLE_MS = 8_000;
     private static final int MAX_PREVIEW = 140;
+    /** Anti-flood del aviso de sesión caída (un 401 genera varios eventos seguidos). */
+    private static final long SESSION_ALERT_THROTTLE_MS = 10 * 60_000;
 
     private final AppProperties props;
     private final PushSubscriptionJpaRepository subscriptionRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Map<UUID, Long> lastNotifiedAt = new ConcurrentHashMap<>();
+    private final AtomicLong lastSessionAlertAt = new AtomicLong(0);
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "push-notifier");
         t.setDaemon(true);
@@ -192,6 +196,39 @@ public class PushNotificationService {
         payload.put("tag", "wamvp-test");
         payload.put("url", "/conversations");
         return sendToAll(payload);
+    }
+
+    /**
+     * Avisa al operador cuando el bot de WhatsApp deja de estar operativo:
+     * sesión cerrada por WhatsApp (401), QR esperando escaneo o error de conexión.
+     *
+     * Sin esto, una sesión caída solo se nota cuando un cliente lleva horas sin
+     * respuesta. Se aplica un anti-flood porque un 401 genera varios eventos seguidos.
+     */
+    public void notifySessionDown(String status, String reason) {
+        if (!isEnabled()) return;
+
+        long now = System.currentTimeMillis();
+        long last = lastSessionAlertAt.get();
+        if (last != 0 && now - last < SESSION_ALERT_THROTTLE_MS) return;
+        if (!lastSessionAlertAt.compareAndSet(last, now)) return;
+
+        String body;
+        if ("QR_READY".equals(status)) {
+            body = "La sesión se cerró. Abre el panel y escanea el código QR para reconectar.";
+        } else if (!isBlank(reason)) {
+            body = "El bot dejó de responder (" + reason + "). Abre el panel para reconectar.";
+        } else {
+            body = "El bot dejó de responder. Abre el panel para reconectar.";
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("title", "⚠️ WhatsApp desconectado");
+        payload.put("body", body);
+        payload.put("tag", "wamvp-session");
+        payload.put("url", "/whatsapp");
+        payload.put("sessionAlert", true);
+        sendAsync(payload);
     }
 
     private void sendAsync(Map<String, Object> payload) {

@@ -3,6 +3,7 @@ package com.whatsappmvp.adapter.in.web;
 import com.whatsappmvp.adapter.dto.request.WebhookMessageRequest;
 import com.whatsappmvp.adapter.dto.response.ApiResponse;
 import com.whatsappmvp.application.service.MessageProcessingService;
+import com.whatsappmvp.application.service.PushNotificationService;
 import com.whatsappmvp.config.AppProperties;
 import com.whatsappmvp.domain.enums.MessageType;
 import com.whatsappmvp.infrastructure.persistence.jpa.WhatsappSessionJpaRepository;
@@ -24,6 +25,7 @@ public class WebhookController {
     private final MessageProcessingService messageProcessingService;
     private final WhatsappSessionJpaRepository sessionRepository;
     private final WebSocketEventPublisher wsPublisher;
+    private final PushNotificationService pushNotificationService;
     private final AppProperties props;
 
     @PostMapping("/message")
@@ -89,6 +91,18 @@ public class WebhookController {
         });
 
         wsPublisher.publishSessionStatus(payload);
+
+        // Avisar al operador por push si el bot dejó de estar operativo.
+        // MANUAL = el operador pulsó "Desconectar" a propósito: no molestar.
+        String reason = payload.get("reason") != null ? String.valueOf(payload.get("reason")) : null;
+        boolean sessionDown = "ERROR".equals(status)
+                || ("DISCONNECTED".equals(status) && !"MANUAL".equals(reason))
+                || ("QR_READY".equals(status) && reason != null && reason.startsWith("AUTO_RESET"));
+        if (sessionDown) {
+            String detail = payload.get("error") != null ? String.valueOf(payload.get("error")) : reason;
+            pushNotificationService.notifySessionDown(status, detail);
+        }
+
         return ResponseEntity.ok().build();
     }
 
