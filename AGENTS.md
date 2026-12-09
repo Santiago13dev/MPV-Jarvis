@@ -190,6 +190,10 @@ Transiciones validadas por `canTransitionTo()`; invalidas → excepción.
   dispositivo debe volver a activar las notificaciones desde la campana del topbar.
 - UI: campana en el topbar → activar / desactivar / enviar prueba. Fallback en escritorio: si el
   navegador no tiene push activo, se usa `Notification` desde la página mientras el dashboard está abierto.
+- **Alerta de sesión caída**: además de los mensajes entrantes, el webhook `session-status` dispara un
+  push **"⚠️ WhatsApp desconectado"** (throttle 10 min) cuando la sesión queda en `ERROR`,
+  `DISCONNECTED` (salvo cierre manual del operador) o `QR_READY` tras un 401. Así el operador se entera
+  sin esperar a que un cliente lleve horas sin respuesta.
 
 ---
 
@@ -609,6 +613,25 @@ docker compose -f docker-compose.prod.yml down -v
 ---
 
 ## WhatsApp Connection Troubleshooting
+
+### El bot deja de responder pero el dashboard sigue en CONNECTED (fix 2026-12-09)
+
+Síntoma: `/session/status` y el dashboard decían `CONNECTED`, pero ningún mensaje recibía respuesta desde
+hacía días. En los logs de `wamvp_whatsapp` solo aparecía `[WA] Connection closed` (statusCode 428 / 500)
+y **nunca** un `Scheduling reconnect`.
+
+| Causa | Fix en `whatsapp-service/src/whatsapp/client.js` |
+|---|---|
+| Con un código no contemplado (428, 500…) se programaba `connect()`, pero `sock` seguía apuntando al socket muerto y el estado seguía `CONNECTED`; `connect()` salía por el guard "Ya hay una sesión conectada" | en `connection === 'close'` se suelta SIEMPRE el socket y se pasa a `CONNECTING` antes de programar la reconexión; `connect()` solo se omite si el socket está realmente abierto (`sock.ws.isOpen`) |
+| El health check se había detenido y solo miraba `sock.ws.isOpen` (un socket zombi puede reportarse abierto) | health check cada 45 s con prueba activa (`onWhatsApp` propia con timeout 15 s); 2 fallos seguidos reconectan |
+| Nada vigilaba el estado global | watchdog cada 60 s: `CONNECTED` sin socket o sin respuesta >3 min → `forceReconnect` |
+| El handler hacía `await notifyAdminDisconnect()` (HTTP al backend) antes de reconectar y podía colgarse | el aviso pasó a ser solo log (el backend no usaba el flag `alert`); se notifica con `setStatus` |
+
+Extra: en 401 (o al pulsar "Reiniciar sesión") las credenciales se **respaldan** como
+`sessions/default.bak-<motivo>-<ts>` (se conservan 3 copias) antes de descartarlas, en vez de borrarse
+sin rastro. Un 401 significa que el teléfono desvinculó el dispositivo o la sesión caducó: hay que
+escanear el QR otra vez desde **el teléfono del restaurante** (WhatsApp → Dispositivos vinculados →
+Vincular un dispositivo). El operador recibe un push de aviso (ver "Notificaciones push del dashboard").
 
 ### "Desconectar" congelaba el dashboard (fix 2026-11-12)
 
