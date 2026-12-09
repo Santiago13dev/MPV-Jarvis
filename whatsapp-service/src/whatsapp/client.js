@@ -287,6 +287,45 @@ async function forceReconnect(reason) {
   reconnectTimer = setTimeout(connect, 3000);
 }
 
+// ── Respaldo de credenciales antes de descartarlas ───────────────────────────
+// Al recibir un 401 (o al pedir "Reiniciar sesión") se borran las credenciales para
+// generar un QR nuevo. Antes se guarda una copia: si el 401 fue un fallo pasajero
+// (red, corte de WhatsApp), el archivo queda para inspeccionarlo o restaurarlo.
+// Se conservan solo las 3 copias más recientes para no llenar el volumen.
+const MAX_SESSION_BACKUPS = 3;
+
+function backupSessionsDir(sessionsPath, tag) {
+  if (!fs.existsSync(sessionsPath)) return null;
+  try {
+    const hasCreds = fs.existsSync(path.join(sessionsPath, 'creds.json'));
+    if (!hasCreds) {
+      fs.rmSync(sessionsPath, { recursive: true, force: true });
+      return null;
+    }
+    const backup = `${sessionsPath}.bak-${tag}-${Date.now()}`;
+    fs.renameSync(sessionsPath, backup);
+    logger.warn({ backup }, '[WA] Credenciales respaldadas antes de pedir un QR nuevo');
+
+    const dir = path.dirname(sessionsPath);
+    const prefix = `${path.basename(sessionsPath)}.bak-`;
+    fs.readdirSync(dir)
+      .filter(name => name.startsWith(prefix))
+      .sort()
+      .reverse()
+      .slice(MAX_SESSION_BACKUPS)
+      .forEach(name => {
+        try {
+          fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+        } catch (_) {}
+      });
+    return backup;
+  } catch (err) {
+    logger.warn({ err: err?.message }, '[WA] No se pudo respaldar la sesión — se descarta');
+    try { fs.rmSync(sessionsPath, { recursive: true, force: true }); } catch (_) {}
+    return null;
+  }
+}
+
 // ── Aviso de desconexión ─────────────────────────────────────────────────────
 // Antes se enviaba al backend un webhook con status DISCONNECTED. Eso pisaba el
 // estado real (CONNECTING/RECONNECTING) y el backend no usa `alert` para nada.
@@ -465,12 +504,9 @@ async function connect() {
           logger.warn({ reset401Attempts }, '[WA] Session logged out (401) — auto-resetting sessions');
           if (sock) { try { await sock.end(); } catch (_) {} }
           sock = null;
-          // Borrar sesiones stale para generar QR fresco
+          // Respaldar y descartar credenciales stale para generar un QR fresco
           const sessionsPath = path.resolve(config.sessionsDir, config.sessionName);
-          if (fs.existsSync(sessionsPath)) {
-            fs.rmSync(sessionsPath, { recursive: true, force: true });
-            logger.info({ path: sessionsPath }, '[WA] Deleted stale session files (401 auto-reset)');
-          }
+          backupSessionsDir(sessionsPath, '401');
           qrBase64 = null;
           qrGeneratedAt = null;
           await setStatus('QR_READY', { reason: 'AUTO_RESET_401' });
@@ -754,12 +790,9 @@ async function resetSession() {
       sock = null;
     }
 
-    // Borrar carpeta de credenciales de sesión
+    // Respaldar y borrar la carpeta de credenciales de sesión
     const sessionsPath = path.resolve(config.sessionsDir, config.sessionName);
-    if (fs.existsSync(sessionsPath)) {
-      fs.rmSync(sessionsPath, { recursive: true, force: true });
-      logger.info({ path: sessionsPath }, '[WA] Session credentials deleted');
-    }
+    backupSessionsDir(sessionsPath, 'reset');
 
     qrBase64 = null;
     qrGeneratedAt = null;
