@@ -26,7 +26,7 @@ const QRCode = require('qrcode');
 const config = require('../config');
 const webhookService = require('./webhook.service');
 
-const logger = pino({ level: config.nodeEnv === 'production' ? 'warn' : 'debug' });
+const logger = pino({ level: config.nodeEnv === 'production' ? 'info' : 'debug' });
 
 // ── Estado interno del módulo ──────────────────────────────────────────────────
 let sock = null;
@@ -38,6 +38,7 @@ let reconnectTimer = null;
 let permanentDisconnect = false; // true after 401/403 — blocks ALL reconnects
 let healthCheckInterval = null;
 let lastPongTime = Date.now();
+let healthProbeFailures = 0; // fallos consecutivos de la prueba activa (2 → reconectar)
 let connecting = false;      // evita dos sockets a la vez (causa 440 y QR que baila)
 let reset401Attempts = 0;    // límite de auto-resets por 401
 let last401At = 0;
@@ -207,6 +208,7 @@ const HEALTH_PROBE_TIMEOUT_MS = 15_000;
 function startHealthCheck() {
   stopHealthCheck();
   lastPongTime = Date.now();
+  healthProbeFailures = 0;
   healthCheckInterval = setInterval(async () => {
     if (sessionStatus !== 'CONNECTED') return;
     if (!sock) {
@@ -236,9 +238,17 @@ function startHealthCheck() {
       ]);
       if (!Array.isArray(result)) throw new Error('respuesta inválida');
       lastPongTime = Date.now();
+      healthProbeFailures = 0;
     } catch (err) {
-      logger.warn({ err: err?.message }, '[WA] La conexión no responde — reconectando');
-      await forceReconnect('HEALTH_PROBE_FAILED');
+      healthProbeFailures++;
+      logger.warn(
+        { err: err?.message, intentos: healthProbeFailures },
+        '[WA] La conexión no responde'
+      );
+      // Dos fallos seguidos (≈90s) para no reconectar por un hipo de red puntual.
+      if (healthProbeFailures >= 2) {
+        await forceReconnect('HEALTH_PROBE_FAILED');
+      }
     }
   }, HEALTH_CHECK_INTERVAL_MS);
 }
