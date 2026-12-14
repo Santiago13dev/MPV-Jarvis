@@ -85,7 +85,6 @@ public class RateLimitService {
         }
         outboundSemaphore.acquire();
     }
-    }
 
     /**
      * Libera el slot del semaphore y registra el timestamp de envío.
