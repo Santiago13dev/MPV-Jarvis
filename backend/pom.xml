@@ -22,6 +22,9 @@
         <java.version>17</java.version>
         <jjwt.version>0.12.3</jjwt.version>
         <mapstruct.version>1.5.5.Final</mapstruct.version>
+        <!-- Docker 29 exige la API 1.44: Testcontainers anterior a 1.21.4 no conecta y las pruebas
+             de integración se saltaban en silencio ("client version 1.32 is too old"). -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
