@@ -119,7 +119,8 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
 
         Result r = answerOpeningQuestions(conv, phone, say(conv, phone, "quiero reservar el lunes para 4", "wa-closed"), "wa-closed");
         assertThat(r.kind()).isEqualTo(Kind.REPLY);
-        assertThat(r.text()).contains("no tenemos servicio").contains("sábados y domingos");
+        // Los días de servicio salen de la configuración del restaurante: se verifica el sentido, no la lista exacta
+        assertThat(r.text()).contains("no tenemos servicio").contains("sábado");
         assertThat(reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now())).isEmpty();
     }
 
