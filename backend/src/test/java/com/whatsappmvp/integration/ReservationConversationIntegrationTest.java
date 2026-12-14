@@ -55,6 +55,15 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         return conversationService.handleText(conv, phone, text, waId);
     }
 
+    /** Las dos primeras preguntas de toda reserva: persona natural / Policía y normal / VIP. */
+    private Result answerOpeningQuestions(ConversationEntity conv, String phone, Result first, String waPrefix) {
+        assertThat(first.kind()).isEqualTo(Kind.REPLY);
+        assertThat(first.text()).contains("persona natural");
+        Result type = say(conv, phone, "Persona natural", waPrefix + "-pt");
+        assertThat(type.text()).contains("¿Qué tipo de reserva quieres?");
+        return say(conv, phone, "Reserva normal", waPrefix + "-rt");
+    }
+
     @Test
     void fullConversationCreatesARealReservationOnlyAfterTheCustomerConfirms() {
         String phone = String.valueOf(PHONES.incrementAndGet());
@@ -63,8 +72,8 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(40);
         String dateText = "el " + saturday.getDayOfMonth() + " de " + MONTHS[saturday.getMonthValue() - 1];
 
-        // 1) Solo dice la cantidad: el bot no vuelve a preguntarla, pide el día
-        Result r1 = say(conv, phone, "Hola quiero reservar para 5", "wa-1");
+        // 1) Solo dice la cantidad. Tras las preguntas de apertura el bot no vuelve a pedirla: pide el día
+        Result r1 = answerOpeningQuestions(conv, phone, say(conv, phone, "Hola quiero reservar para 5", "wa-1"), "wa-1");
         assertThat(r1.kind()).isEqualTo(Kind.REPLY);
         assertThat(r1.text()).contains("qué día");
         assertThat(reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now())).isEmpty();
@@ -73,13 +82,17 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         Result r2 = say(conv, phone, dateText, "wa-2");
         assertThat(r2.text()).contains("tengo disponibilidad").contains("11:30 AM");
 
-        // 3) Elige hora ("a las 12"): pide el nombre
+        // 3) Elige hora ("a las 12"): pregunta el motivo de la reserva
         Result r3 = say(conv, phone, "a las 12", "wa-3");
-        assertThat(r3.text()).containsIgnoringCase("nombre");
+        assertThat(r3.text()).contains("motivo");
+
+        // 3b) Sin celebración: pide el nombre
+        Result r3b = say(conv, phone, "Solo guardar el espacio", "wa-3b");
+        assertThat(r3b.text()).containsIgnoringCase("nombre");
 
         // 4) Da el nombre: resumen con el precio calculado por el backend, todavía SIN reserva
         Result r4 = say(conv, phone, "Kevin Perez", "wa-4");
-        assertThat(r4.text()).contains("12:00 PM").contains("5 personas").contains("$40.000").contains("¿Deseas continuar?");
+        assertThat(r4.text()).contains("12:00 PM").contains("5 personas").contains("Sin costo").contains("¿Deseas continuar?");
         assertThat(reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now())).isEmpty();
 
         // 5) Confirma: ahora sí existe en PostgreSQL y el mensaje trae el número de reserva
@@ -89,12 +102,13 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         List<ReservationEntity> saved = reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now());
         assertThat(saved).hasSize(1);
         ReservationEntity r = saved.get(0);
-        assertThat(r.getStatus()).isEqualTo(ReservationStatus.PAYMENT_PENDING);
+        // Reserva normal sin celebración: es gratis y queda confirmada de una vez
+        assertThat(r.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
         assertThat(r.getReservationType()).isEqualTo(ReservationType.NORMAL);
         assertThat(r.getPartySize()).isEqualTo(5);
         assertThat(r.getSlotDate()).isEqualTo(saturday);
         assertThat(r.getCustomerName()).isEqualTo("Kevin Perez");
-        assertThat(r.getTotalPrice()).isEqualByComparingTo("40000");
+        assertThat(r.getTotalPrice()).isEqualByComparingTo("0");
         assertThat(r5.text()).contains("#" + r.getReservationNumber());
     }
 
@@ -103,7 +117,7 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         String phone = String.valueOf(PHONES.incrementAndGet());
         ConversationEntity conv = newConversation(phone);
 
-        Result r = say(conv, phone, "quiero reservar el lunes para 4", "wa-closed");
+        Result r = answerOpeningQuestions(conv, phone, say(conv, phone, "quiero reservar el lunes para 4", "wa-closed"), "wa-closed");
         assertThat(r.kind()).isEqualTo(Kind.REPLY);
         assertThat(r.text()).contains("no tenemos servicio").contains("sábados y domingos");
         assertThat(reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now())).isEmpty();
@@ -136,7 +150,12 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(41);
         String dateText = "el " + saturday.getDayOfMonth() + " de " + MONTHS[saturday.getMonthValue() - 1];
 
-        say(conv, phone, "Quiero reservar para 3 personas " + dateText + " a las 12 a nombre de Laura Gomez", "wa-c1");
+        Result motive = answerOpeningQuestions(conv, phone,
+                say(conv, phone, "Quiero reservar para 3 personas " + dateText + " a las 12 a nombre de Laura Gomez", "wa-c1"),
+                "wa-c1");
+        assertThat(motive.text()).contains("motivo");
+        Result summary = say(conv, phone, "Solo guardar el espacio", "wa-c1b");
+        assertThat(summary.text()).contains("Laura Gomez").contains("¿Deseas continuar?");
         Result confirm = say(conv, phone, "sí", "wa-c2");
         assertThat(confirm.text()).contains("Registré tu reserva");
 

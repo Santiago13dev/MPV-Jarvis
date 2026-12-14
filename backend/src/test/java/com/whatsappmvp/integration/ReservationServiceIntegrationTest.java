@@ -425,7 +425,8 @@ class ReservationServiceIntegrationTest extends PostgresTestBase {
 
     @Test
     void aReservationWithAReceiptInReviewDoesNotExpire() {
-        UUID id = create(ReservationType.NORMAL, saturday, T1200, 3).reservation().getId();
+        // Con celebración (se paga): una normal sin celebración es gratis, queda CONFIRMED y no recibe comprobantes
+        UUID id = createPaid(saturday, T1200, 3).reservation().getId();
         service.registerReceipt(id, "receipts/d.jpg", "image/jpeg", "wamid-4", Actor.customer("1"));
         assertThat(service.findExpiredHoldIds()).doesNotContain(id);
         assertThat(service.expire(id)).isFalse();
