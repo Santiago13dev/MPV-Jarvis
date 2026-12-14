@@ -23,6 +23,7 @@ import java.util.Map;
 public class WebhookController {
 
     private final MessageProcessingService messageProcessingService;
+    private final com.whatsappmvp.application.service.PerContactTaskQueue taskQueue;
     private final WhatsappSessionJpaRepository sessionRepository;
     private final WebSocketEventPublisher wsPublisher;
     private final PushNotificationService pushNotificationService;
@@ -49,18 +50,12 @@ public class WebhookController {
 
         final MessageType finalType = type;
 
-        // Procesar en hilo separado para no bloquear el webhook
-        new Thread(() -> {
-            try {
-                messageProcessingService.processIncomingMessage(
-                    req.getPhone(), req.getRemoteJid(), req.getDisplayName(),
-                    req.getContent(), req.getWaMessageId(), finalType,
-                    req.getMediaBase64(), req.getMediaMimeType()
-                );
-            } catch (Exception e) {
-                log.error("[Webhook] Failed to process message from {}: {}", req.getPhone(), e.getMessage(), e);
-            }
-        }).start();
+        // Fila por contacto: responde rápido al servicio de WhatsApp y procesa los mensajes de cada
+        // cliente en orden, uno a la vez (ver PerContactTaskQueue).
+        taskQueue.submit(req.getPhone(), () -> messageProcessingService.processIncomingMessage(
+                req.getPhone(), req.getRemoteJid(), req.getDisplayName(),
+                req.getContent(), req.getWaMessageId(), finalType,
+                req.getMediaBase64(), req.getMediaMimeType()));
 
         return ResponseEntity.ok().build();
     }
@@ -90,7 +85,11 @@ public class WebhookController {
             sessionRepository.save(session);
         });
 
-        wsPublisher.publishSessionStatus(payload);
+        // El QR NUNCA viaja por el canal en vivo: el dashboard lo pide a /api/whatsapp/qr (con login).
+        Map<String, Object> wsPayload = new java.util.HashMap<>(payload);
+        wsPayload.remove("qrCode");
+        wsPayload.put("hasQr", qr != null);
+        wsPublisher.publishSessionStatus(wsPayload);
 
         // Avisar al operador por push si el bot dejó de estar operativo.
         // MANUAL = el operador pulsó "Desconectar" a propósito: no molestar.

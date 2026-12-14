@@ -73,10 +73,8 @@ public class RateLimitService {
      * - Espera el delay mínimo entre mensajes al mismo usuario (2s)
      */
     public void acquireOutbound(String phone) throws InterruptedException {
-        // 1. Esperar por un slot del semaphore global
-        outboundSemaphore.acquire();
-
-        // 2. Esperar delay mínimo por usuario
+        // La pausa mínima entre mensajes al MISMO cliente se espera antes de tomar el cupo global,
+        // para no frenar los envíos a los demás clientes mientras tanto.
         Instant lastSend = lastSendTime.get(phone);
         if (lastSend != null) {
             long waitMs = appProperties.getOutbound().getMinDelayMs() - Duration.between(lastSend, Instant.now()).toMillis();
@@ -85,6 +83,8 @@ public class RateLimitService {
                 Thread.sleep(waitMs);
             }
         }
+        outboundSemaphore.acquire();
+    }
     }
 
     /**
