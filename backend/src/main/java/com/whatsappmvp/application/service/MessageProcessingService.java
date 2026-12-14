@@ -107,16 +107,14 @@ public class MessageProcessingService {
 
         // FASE 1: DB operations — bajo lock y transacción
         // Persiste inbound + outbound, actualiza conversación, encola respuestas
+        // El candado ya NO se borra al terminar: si se borraba, un tercer mensaje creaba un candado nuevo
+        // y corría en paralelo con el segundo. El webhook además los encola por contacto (PerContactTaskQueue).
         synchronized (lock) {
-            try {
-                pendingSends = new ArrayList<>();
-                transactionTemplate.executeWithoutResult(status -> {
-                    processMessageInTransaction(phone, remoteJid, displayName, content, waMessageId, messageType,
-                            mediaBase64, mediaMimeType, pendingSends);
-                });
-            } finally {
-                phoneLocks.remove(phone);
-            }
+            pendingSends = new ArrayList<>();
+            transactionTemplate.executeWithoutResult(status -> {
+                processMessageInTransaction(phone, remoteJid, displayName, content, waMessageId, messageType,
+                        mediaBase64, mediaMimeType, pendingSends);
+            });
         }
         // ← Lock SUELTO. Otro mensaje del mismo teléfono puede empezar a procesar
 
@@ -124,17 +122,18 @@ public class MessageProcessingService {
         // Sleep + WhatsApp API — no bloquea otros mensajes del mismo teléfono
         for (PendingSend ps : pendingSends) {
             try {
-                // Rate limit outbound: máximo 3 concurrentes + delay aleatorio 5-10s
+                // Delay humano aleatorio configurable (prod 5-10s; local 0 para pruebas).
+                // Se espera ANTES de tomar un cupo de envío: antes la espera ocupaba uno de los 3 cupos
+                // globales y en hora pico salían ~24 respuestas por minuto para todos los clientes.
+                long delayMin = props.getOutbound().getDelayMinMs();
+                long delayMax = props.getOutbound().getDelayMaxMs();
+                long delayMs = delayMax <= delayMin ? delayMin
+                        : delayMin + (long) (Math.random() * (delayMax - delayMin));
+                if (delayMs > 0) {
+                    Thread.sleep(delayMs);
+                }
                 rateLimitService.acquireOutbound(phone);
                 try {
-                    // Delay humano aleatorio configurable (prod 5-10s; local 0 para pruebas)
-                    long delayMin = props.getOutbound().getDelayMinMs();
-                    long delayMax = props.getOutbound().getDelayMaxMs();
-                    long delayMs = delayMax <= delayMin ? delayMin
-                            : delayMin + (long) (Math.random() * (delayMax - delayMin));
-                    if (delayMs > 0) {
-                        Thread.sleep(delayMs);
-                    }
                     sendWithRetry(ps);
                 } finally {
                     rateLimitService.releaseOutbound(phone);
