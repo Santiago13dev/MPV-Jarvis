@@ -36,7 +36,7 @@ public class TranscriptionClient {
     /** Contexto para que Whisper escriba bien los nombres propios del negocio. */
     private static final String PROMPT =
             "Cliente escribiendo al restaurante La Montaña del Bendito Chicharrón en Sibaté, Colombia: "
-                    + "reservas, chicharrón, VIP, cumpleaños, decoración, Nequi, Llave.";
+                    + "reservas, chicharrón, VIP, cumpleaños, decoración, Nequi, Daviplata, Llave.";
 
     public boolean isAvailable() {
         String key = props.getOpenai().getApiKey();

@@ -283,7 +283,8 @@ docker logs wamvp_whatsapp --tail 20
   `reservation_drafts.off_hours_attempts` (solo agrega columnas).
 - `V37__reviews.sql` — reseñas: `reservations.review_requested_at/review_rating/review_comment/attended`,
   `business_config.google_review_url` (solo agrega columnas).
-- `V38__faq_tinto_y_bebidas.sql` — FAQs "¿Tienen tinto?" (cortesía) y "¿Qué bebidas tienen?", condicionales (última migración).
+- `V38__faq_tinto_y_bebidas.sql` — FAQs "¿Tienen tinto?" (cortesía) y "¿Qué bebidas tienen?", condicionales.
+- `V39__daviplata.sql` — Daviplata (mismo número de Nequi/Llave) en FAQs e instrucciones de pago + FAQ "¿Aceptan Daviplata?" (última migración).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -358,7 +359,7 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
 - `backend/src/main/java/com/whatsappmvp/application/owner/` — modo dueño por WhatsApp (`OwnerRelayService`,
   `OwnerDigestService`, `OwnerScheduledJobs`, `OwnerText`)
-- `backend/src/main/resources/db/migration/V38__faq_tinto_y_bebidas.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V39__daviplata.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -621,6 +622,8 @@ Tests: `OwnerTextTest` (unit) y `OwnerWhatsAppModeIntegrationTest` (Postgres + W
    → le llega al WhatsApp del dueño con contexto. Igual con IA apagada y con fotos/archivos que no son comprobante
    (`ARCHIVO`). Durante una reserva también, con "Cuando te responda, seguimos con tu reserva".
    Ya no hay textos que prometan "un asesor te contactará" sin avisarle a nadie.
+- Encuestas de día y hora con opción final *Otro día 🙋* (→ dueño, `FECHA_ESPECIAL`) y *Otro horario 🙋* (pide la hora;
+  si está por fuera → dueño, `HORARIO_ESPECIAL`). El texto de la fecha dice que las reservas son *únicamente* esos días.
 - Cortesías ("gracias", "ok", "jaja", emojis) → `isSmallTalk`: respuesta corta sin IA ni dueño.
 - **#guardar [N]** (dueño): la última pregunta del cliente + la última respuesta del dueño en ese chat se guardan
   como FAQ (`FaqMatchingService.keywordsFrom`). El aviso de `SIN_RESPUESTA` se lo recuerda.

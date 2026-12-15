@@ -209,7 +209,9 @@ public class ReservationMessages {
     }
 
     public String askDate(Integer partySize, ReservationType type) {
-        return "Claro. ¿Para qué día te gustaría? Reservamos " + operatingDaysText(type) + ".";
+        return "Claro. ¿Para qué día te gustaría? 📅 Las reservas son *únicamente* los " + operatingDaysText(type) + ".\n\n"
+                + "Si quieres venir otro día, elige *" + OTHER_DAY_OPTION + "* y le paso tu solicitud al encargado "
+                + "para revisar si es posible.";
     }
 
     public String askDateAmbiguous(String note) {
@@ -292,6 +294,9 @@ public class ReservationMessages {
     public String askTime(LocalDate date) {
         return "Perfecto. ¿A qué hora del " + date(date) + " te gustaría reservar?";
     }
+
+    /** Opción extra de la encuesta de días: lleva directo al encargado (ver wantsAnotherDay). */
+    public static final String OTHER_DAY_OPTION = "Otro día 🙋";
 
     /** Opción extra de la encuesta de horas: lleva al encargado (ver wantsAnotherTime). */
     public static final String OTHER_TIME_OPTION = "Otro horario 🙋";
