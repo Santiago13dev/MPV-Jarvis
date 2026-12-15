@@ -18,7 +18,7 @@ RUN apk add --no-cache \
 
 # Copiar package files y instalar dependencias
 COPY package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev || npm install --omit=dev
 
 # Copiar código fuente
 COPY src/ ./src/

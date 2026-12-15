@@ -238,4 +238,31 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         assertThat(faqMatching.findMatch("¿reciben daviplata?"))
                 .hasValueSatisfying(a -> assertThat(a).contains("Daviplata").contains("314 261 7362"));
     }
+
+    @Test
+    void theMenuFaqsAnswerDishesAndPricesWithoutTheAi() {
+        assertThat(faqMatching.findMatch("¿cuánto vale el chicharrón?")).hasValueSatisfying(a -> assertThat(a).contains("$40.000"));
+        assertThat(faqMatching.findMatch("tienen picadas para compartir?")).hasValueSatisfying(a -> assertThat(a).contains("Picada 3"));
+        assertThat(faqMatching.findMatch("¿tienen pollo?")).hasValueSatisfying(a -> assertThat(a).contains("Pechuga"));
+        assertThat(faqMatching.findMatch("hay churrasco?")).hasValueSatisfying(a -> assertThat(a).contains("Churrasco"));
+        assertThat(faqMatching.findMatch("qué me recomiendan")).hasValueSatisfying(a -> assertThat(a).contains("Tricerdo"));
+        assertThat(faqMatching.findMatch("¿tienen menú infantil?")).hasValueSatisfying(a -> assertThat(a).contains("Nuggets"));
+        assertThat(faqMatching.findMatch("¿cuánto se demora la comida?")).hasValueSatisfying(a -> assertThat(a).contains("10 minutos"));
+        assertThat(faqMatching.findMatch("¿y si llueve?")).hasValueSatisfying(a -> assertThat(a).contains("zona cubierta"));
+        assertThat(faqMatching.findMatch("¿se puede fumar?")).hasValueSatisfying(a -> assertThat(a).contains("fumar"));
+        assertThat(faqMatching.findMatch("¿cobran entrada?")).hasValueSatisfying(a -> assertThat(a).contains("No cobramos entrada"));
+        assertThat(faqMatching.findMatch("¿se puede dividir la cuenta?")).hasValueSatisfying(a -> assertThat(a).contains("dividir"));
+        assertThat(faqMatching.findMatch("¿qué tienen de tomar?")).hasValueSatisfying(a -> assertThat(a).contains("limonada"));
+        assertThat(faqMatching.findMatch("¿tienen mariscos?")).hasValueSatisfying(a -> assertThat(a).contains("no manejamos"));
+        // "buenas noches" no es la FAQ de Navidad ni "el barrio" la del barril
+        assertThat(faqMatching.findMatch("buenas noches")).isEmpty();
+        assertThat(faqMatching.findMatch("¿tienen zona de juegos para niños?")).hasValueSatisfying(a -> assertThat(a).contains("parque adaptado"));
+        assertThat(faqMatching.findMatch("¿hay donde tomarse fotos?")).hasValueSatisfying(a -> assertThat(a).contains("fotos"));
+        assertThat(faqMatching.findMatch("¿son los del tobogán de colores?")).hasValueSatisfying(a -> assertThat(a).contains("no somos el restaurante del tobogán"));
+        assertThat(faqMatching.findMatch("¿tienen promociones?")).hasValueSatisfying(a -> assertThat(a).contains("redes sociales"));
+        assertThat(faqMatching.findMatch("¿venden bonos de regalo?")).hasValueSatisfying(a -> assertThat(a).contains("no manejamos bonos"));
+        assertThat(faqMatching.findMatch("¿hacen eventos privados?")).hasValueSatisfying(a -> assertThat(a).contains("VIP"));
+        assertThat(faqMatching.findMatch("¿atienden de noche?")).hasValueSatisfying(a -> assertThat(a).contains("En la noche no atendemos"));
+        assertThat(faqMatching.findMatch("¿hay prepagos?")).hasValueSatisfying(a -> assertThat(a).contains("no hay servicio de chicas"));
+    }
 }

@@ -18,6 +18,7 @@ const {
   decryptPollVote,
   sha256,
   jidNormalizedUser,
+  DEFAULT_CONNECTION_CONFIG,
 } = require('@whiskeysockets/baileys');
 const path = require('path');
 const fs = require('fs');
@@ -383,8 +384,9 @@ async function connect() {
       return;
     }
 
-    // Fetch latest version with timeout — fallback to hardcoded if network fails
-    const FALLBACK_VERSION = [2, 2413, 51];
+    // Fetch latest version with timeout — si falla la red se usa la versión que trae Baileys
+    // (una versión vieja fija hace que WhatsApp rechace la conexión con 405)
+    const FALLBACK_VERSION = DEFAULT_CONNECTION_CONFIG?.version || [2, 3000, 1043857760];
     let version;
     try {
       const result = await Promise.race([
@@ -768,6 +770,23 @@ async function disconnect() {
 }
 
 /**
+ * Apagado del contenedor (deploy, reinicio del servidor): cierra el socket SIN cerrar la sesión.
+ * Antes se llamaba disconnect(), que hace logout(): WhatsApp desvinculaba el dispositivo en cada
+ * reinicio y había que volver a escanear el QR.
+ */
+async function shutdown() {
+  permanentDisconnect = true; // que ningún temporizador vuelva a conectar mientras se apaga
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  stopHealthCheck();
+  if (sock) {
+    try { sock.end(undefined); } catch (_) {}
+    sock = null;
+  }
+  logger.info('[WA] Socket cerrado por apagado; la sesión queda guardada para el próximo arranque');
+}
+
+/**
  * Resetear sesión — borra credenciales y reconecta con QR nuevo
  */
 async function resetSession() {
@@ -960,6 +979,7 @@ async function sendLocationMessage(to, latitude, longitude, name = '') {
 module.exports = {
   connect,
   disconnect,
+  shutdown,
   resetSession,
   getStatus,
   getQR,

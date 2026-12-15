@@ -90,6 +90,12 @@ public class WebhookController {
             if ("CONNECTED".equals(status)) {
                 session.setConnectedAt(LocalDateTime.now());
                 session.setErrorMessage(null);
+                session.setQrCode(null);   // ya no sirve: que nadie vea un QR viejo
+            } else if ("ERROR".equals(status) && payload.get("error") != null) {
+                // El panel muestra este detalle ("Ese número se está usando en otro lado", etc.)
+                session.setErrorMessage(String.valueOf(payload.get("error")));
+            } else if (!"ERROR".equals(status)) {
+                session.setErrorMessage(null);   // se recuperó: no dejar un error viejo en pantalla
             }
             sessionRepository.save(session);
         });

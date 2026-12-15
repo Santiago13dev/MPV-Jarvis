@@ -164,6 +164,12 @@ public class HumanTransferService {
                     + "Te escribe por aquí en un momento. 🙋";
             case "FECHA_ESPECIAL" -> "Listo 🙌 Le paso tu solicitud al encargado para que revise si podemos recibirte "
                     + "ese día. Te escribe por aquí en un momento; cuéntale qué día y a qué hora te gustaría venir.";
+            case "EMPLEO" -> "¡Qué bueno que quieras trabajar con nosotros! 🙌 Le paso tu mensaje al encargado y te "
+                    + "responde por aquí en cuanto pueda.";
+            case "PRECIO_BEBIDAS" -> "¡Claro! 🍹 Los precios de las bebidas te los confirma el encargado: le paso tu "
+                    + "pregunta y te responde por aquí en un momento.";
+            case "PORCION_PICADA" -> "¡Buena pregunta! 🍖 Le pregunto al encargado para cuántas personas alcanza y "
+                    + "te responde por aquí en un momento.";
             case "SIN_RESPUESTA" -> "Buena pregunta 🙌 Esa se la paso al encargado y te responde por aquí en un momento.";
             case "ARCHIVO" -> "📎 Recibí tu archivo. Se lo paso al encargado y te responde por aquí en un momento. 🙋";
             default -> "Un asesor te atenderá muy pronto. Un momento por favor. 🙋";
@@ -193,6 +199,9 @@ public class HumanTransferService {
             case "MIEMBRO_POLICIA" -> "Es de la Policía Nacional: reserva especial";
             case "HORARIO_ESPECIAL" -> "Quiere reservar en un horario fuera del establecido";
             case "SIN_RESPUESTA" -> "Hizo una pregunta que el bot no sabe responder";
+            case "EMPLEO" -> "Pregunta por trabajo / hoja de vida";
+            case "PRECIO_BEBIDAS" -> "Pregunta el precio de las bebidas";
+            case "PORCION_PICADA" -> "Pregunta para cuántas personas alcanza la picada";
             case "FECHA_ESPECIAL" -> "Quiere reservar un día en que no se toman reservas";
             case "ARCHIVO" -> "Envió un archivo";
             case "GRUPO_GRANDE" -> "Grupo grande: requiere atención personal";

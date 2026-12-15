@@ -284,7 +284,27 @@ docker logs wamvp_whatsapp --tail 20
 - `V37__reviews.sql` — reseñas: `reservations.review_requested_at/review_rating/review_comment/attended`,
   `business_config.google_review_url` (solo agrega columnas).
 - `V38__faq_tinto_y_bebidas.sql` — FAQs "¿Tienen tinto?" (cortesía) y "¿Qué bebidas tienen?", condicionales.
-- `V39__daviplata.sql` — Daviplata (mismo número de Nequi/Llave) en FAQs e instrucciones de pago + FAQ "¿Aceptan Daviplata?" (última migración).
+- `V39__daviplata.sql` — Daviplata (mismo número de Nequi/Llave) en FAQs e instrucciones de pago + FAQ "¿Aceptan Daviplata?".
+- `V40__faqs_del_menu.sql` — 12 FAQs con platos y precios del menú PDF (chicharrón, recomendaciones, picadas, barril,
+  costilla, pollo, res, entradas, sopa, frijolada, enchicharronados, patacones) + menú infantil con precio 
+  Si cambian los precios del menú, se editan en el panel. Una pregunta concreta que nombra el menú ("¿menú infantil?",
+  "¿qué tienen de tomar?") la contesta su FAQ (`specificMenuFaq`); el PDF sale solo cuando piden la carta en general.
+- `V41__faqs_horario_bebidas_redes.sql` — comida hasta ~5:00 PM, bebidas (jugos naturales, limonada, gaseosas, agua, cerveza, coctelería, trago), sin pescados
+  ni mariscos, fin de año, Instagram/TikTok @benditochicharron1.
+- `V42__faqs_lugar_cuenta_tiempos.sql` — platos en ~10 min, no cobran servicio, cuenta dividida, sin cover, zona
+  cubierta, se puede fumar, fila (llegar temprano o reservar) (última migración). Cómo llegar en bus va en el mensaje
+  de ubicación; "precios" / "¿cuánto vale la comida?" mandan el PDF del menú (`isPriceListRequest`).
+  También: identidad (no somos el tobogán de colores), sin atención de noche (`OpeningHours.NIGHT_ANSWER`),
+  zona de juegos/fotos, promociones (→ redes), sin bonos de regalo. `ownerOnlyQuestion` manda al dueño SOLO el
+  precio de bebidas (PRECIO_BEBIDAS) y para cuántos alcanza la picada (PORCION_PICADA).
+- WhatsApp service: SIGTERM llama `shutdown()` (cierra el socket SIN logout: no pide QR tras un deploy).
+  NUNCA usar `disconnect()` al apagar. Los mensajes entrantes se reintentan ~4 min si el backend no responde.
+  Baileys fijado en 6.7.24 (tag legacy). nginx usa `resolver 127.0.0.11` + variables (sin 502 tras reinicios).
+- `OpeningHours` (código): "¿están abiertos hoy?" / "¿abren mañana?" con fecha y hora reales (sáb, dom y lunes festivos,
+  11:30 AM, comida hasta ~5 PM). Empleo/hojas de vida → dueño (`EMPLEO`, `MessageProcessingService.isJobInquiry`).
+- **Ojo con las keywords de una palabra de 5+ letras**: el matcher también acepta palabras que empiezan con sus primeras
+  5 letras ("barril" ↔ "barrio", "nochebuena" ↔ "noches", "instagram" ↔ "instalaciones"). Para esas, usar frases
+  ("al barril", "el instagram"); la búsqueda por palabras distintivas cubre la palabra sola.
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -359,7 +379,7 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
 - `backend/src/main/java/com/whatsappmvp/application/owner/` — modo dueño por WhatsApp (`OwnerRelayService`,
   `OwnerDigestService`, `OwnerScheduledJobs`, `OwnerText`)
-- `backend/src/main/resources/db/migration/V39__daviplata.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V42__faqs_lugar_cuenta_tiempos.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -651,8 +671,8 @@ Tests: `ReviewServiceTest` (unit) + casos de reseña en `OwnerWhatsAppModeIntegr
   además exige esas variables (`${VAR:?…}`). `scripts/deploy.sh` revisa lo mismo **antes** de tocar nada.
 - `whatsapp-service`: `ws` 8.23.2 (advisory alto). No usar `npm audit fix` a ciegas: reescribe el lockfile
   y quita los campos `libc`.
-- Pendiente: el repositorio es **público** y expone la IP del VPS, el número del bot y
-  `propuesta-alexandra-ariza.html`; conviene pasarlo a privado (solo el dueño, Santiago13dev). Angular 17
+- Pendiente: el repositorio es **público** y expone la IP del VPS y el número del bot (y en el historial queda
+  `propuesta-alexandra-ariza.html`, ya retirado del código); conviene pasarlo a privado (solo el dueño, Santiago13dev). Angular 17
   está fuera de soporte (actualizar fuera de este ciclo).
 
 ---
