@@ -79,8 +79,86 @@ public class FaqMatchingService {
             return Optional.of(bestMatch.getAnswer());
         }
 
+        // Segunda oportunidad (solo en la búsqueda general): palabras del mensaje que aparecen en la
+        // pregunta o en la respuesta de UNA sola FAQ. "¿tienen tinto?" encuentra la FAQ cuya respuesta
+        // dice "tinto por cortesía" aunque "tinto" no esté en sus keywords. Así el bot se apoya en las
+        // FAQs antes de ir a la IA.
+        if (minScore <= 2) {
+            FaqItemEntity byWords = matchByDistinctiveWords(normalizedMessage, activeFaqs, exclude);
+            if (byWords != null) {
+                log.info("[FAQ] Match by words: '{}'", byWords.getQuestion());
+                byWords.setMatchCount(byWords.getMatchCount() + 1);
+                faqRepository.save(byWords);
+                return Optional.of(byWords.getAnswer());
+            }
+        }
+
         log.debug("[FAQ] No match found for: '{}'", userMessage);
         return Optional.empty();
+    }
+
+    /** Palabras que no dicen de qué trata la pregunta. */
+    private static final java.util.Set<String> STOPWORDS = java.util.Set.of(
+            "tienen", "tiene", "tengo", "tener", "tenemos", "hay", "para", "como", "cual", "cuales", "cuanto",
+            "cuanta", "cuantos", "cuantas", "quiero", "queria", "puedo", "puede", "pueden", "podria", "ustedes",
+            "usted", "donde", "cuando", "sobre", "este", "esta", "esto", "estos", "estas", "esas", "esos", "ese",
+            "buenas", "buenos", "dias", "tardes", "noches", "hola", "gracias", "favor", "porfa", "porfavor",
+            "tambien", "alguna", "alguno", "algun", "algo", "mucho", "mucha", "muy", "solo", "sera", "seria",
+            "saber", "pregunta", "preguntar", "restaurante", "bendito", "chicharron", "hacer", "hacen", "venden",
+            "vende", "ofrecen", "manejan", "maneja", "dan", "dar", "ahi", "alla", "aqui", "eso", "ella", "ellos",
+            "nosotros", "vamos", "voy", "van", "ir", "estan", "estoy", "son", "eres", "que", "los", "las",
+            "una", "uno", "unos", "unas", "del", "con", "sin", "por", "pero", "mas", "menos", "todo", "toda",
+            "todos", "todas", "otra", "otro", "bien", "senor", "senora", "amigo", "amiga", "veci", "vecino");
+
+    /**
+     * Coincidencia por palabras "distintivas": las del mensaje (4+ letras, sin palabras vacías) deben estar
+     * TODAS en la misma FAQ (pregunta o respuesta) y al menos una debe aparecer en esa FAQ y en ninguna otra.
+     * Es conservador a propósito: ante la duda, mejor la IA que una FAQ equivocada.
+     */
+    private FaqItemEntity matchByDistinctiveWords(String normalizedMessage, List<FaqItemEntity> faqs,
+                                                  Predicate<FaqItemEntity> exclude) {
+        List<String> words = Arrays.stream(normalizedMessage.split("\\s+"))
+                .filter(w -> w.length() >= 4 && !STOPWORDS.contains(w))
+                .map(FaqMatchingService::stem).distinct().toList();
+        if (words.isEmpty() || words.size() > 4) return null;
+
+        java.util.Map<FaqItemEntity, java.util.Set<String>> vocab = new java.util.LinkedHashMap<>();
+        for (FaqItemEntity faq : faqs) {
+            if (exclude.test(faq)) continue;
+            java.util.Set<String> v = new java.util.HashSet<>();
+            for (String w : normalize(faq.getQuestion() + " " + faq.getAnswer()).split("\\s+")) v.add(stem(w));
+            vocab.put(faq, v);
+        }
+        FaqItemEntity best = null;
+        int bestDistinct = 0;
+        for (var e : vocab.entrySet()) {
+            if (!e.getValue().containsAll(words)) continue;
+            int distinct = 0;
+            for (String w : words) {
+                long df = vocab.values().stream().filter(v -> v.contains(w)).count();
+                if (df == 1) distinct++;
+            }
+            if (distinct > bestDistinct) { bestDistinct = distinct; best = e.getKey(); }
+        }
+        return bestDistinct >= 1 ? best : null;
+    }
+
+    /**
+     * Palabras clave para una FAQ nueva a partir de la pregunta del cliente ("¿tienen aguapanela caliente?"
+     * → [aguapanela, caliente]). Se usa cuando el dueño guarda su respuesta con #guardar.
+     */
+    public static List<String> keywordsFrom(String question) {
+        if (question == null) return List.of();
+        return Arrays.stream(normalize(question).split("\\s+"))
+                .filter(w -> w.length() >= 4 && !STOPWORDS.contains(w))
+                .distinct().limit(6).toList();
+    }
+
+    /** Singular aproximado: "bebidas" → "bebida", "sillas" → "silla". */
+    private static String stem(String w) {
+        if (w.length() > 5 && w.endsWith("es") && !w.endsWith("ses")) return w.substring(0, w.length() - 2);
+        if (w.length() > 4 && w.endsWith("s")) return w.substring(0, w.length() - 1);
+        return w;
     }
 
     /**
@@ -160,7 +238,7 @@ public class FaqMatchingService {
     /**
      * Normaliza texto: minúsculas, sin acentos, sin puntuación extra.
      */
-    private String normalize(String text) {
+    private static String normalize(String text) {
         return java.text.Normalizer
                 .normalize(text.toLowerCase().trim(), java.text.Normalizer.Form.NFD)
                 .replaceAll("[\\p{InCombiningDiacriticalMarks}]", "") // quitar acentos

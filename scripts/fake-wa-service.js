@@ -15,6 +15,8 @@ const path = require('path');
 const PORT = 3001;
 const BACKEND_WEBHOOK = process.env.BACKEND_WEBHOOK_URL || 'http://localhost:8080/api/webhook/message';
 const WEBHOOK_SECRET = process.env.WA_WEBHOOK_SECRET || 'devsecret';
+// Número del dueño (ADMIN_PHONE): con el botón "Ser el dueño" ves lo que le llega a su WhatsApp
+const OWNER_PHONE = (process.env.OWNER_PHONE || '573142617362').replace(/\D/g, '');
 const LOG = path.join(__dirname, '..', 'tmp_fake_wa.log');
 
 // Buzón de mensajes salientes capturados: [{seq, phone, to, text, at}]
@@ -28,7 +30,10 @@ function pushOutbound(parsed) {
     seq: ++seq,
     phone,
     to,
-    text: parsed.text || parsed.caption || `[${parsed.type || 'mensaje'}]`,
+    // Encuestas (/send/poll): la pregunta como texto y las opciones como botones
+    text: parsed.text || parsed.name || parsed.caption
+      || (parsed.base64 ? `📎 ${parsed.filename || 'archivo'}` : `[${parsed.type || 'mensaje'}]`),
+    options: Array.isArray(parsed.values) ? parsed.values : null,
     at: new Date().toISOString(),
   });
   if (outbox.length > 5000) outbox = outbox.slice(-3000);
@@ -120,7 +125,7 @@ const HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulador WhatsApp — La Montaña</title>
+<title>Simulador WhatsApp — El Bendito Chicharrón</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -147,6 +152,10 @@ const HTML = `<!doctype html>
   .bottom textarea { flex: 1; resize: none; height: 44px; background: #2a3942; border: none; border-radius: 10px;
                      color: #e9edef; padding: 12px; font-size: 14px; font-family: inherit; outline: none; }
   .send { width: 48px; border: none; border-radius: 50%; background: #00a884; color: white; font-size: 18px; cursor: pointer; }
+  .opts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .opts button { background: #2a3942; color: #53bdeb; border: 1px solid #3b4a54; border-radius: 8px; padding: 8px; cursor: pointer; font-size: 14px; text-align: left; }
+  .opts button:hover { background: #33444f; }
+  .btn.owner { background: #f7941d; }
   .hint { color: #8696a0; font-size: 11px; padding: 0 14px 10px; background: #111b21; }
 </style>
 </head>
@@ -156,7 +165,8 @@ const HTML = `<!doctype html>
     <div class="title">🧪 Simulador WhatsApp</div>
     <label>Teléfono cliente<input id="phone" value=""></label>
     <label>Nombre<input id="name" class="name" value="Cliente Prueba"></label>
-    <button class="btn ghost" id="new">Nueva conversación</button>
+    <button class="btn ghost" id="new">Nuevo cliente</button>
+    <button class="btn owner" id="owner" title="Ver lo que le llega al WhatsApp del dueño y responder como él">Ser el dueño</button>
   </div>
   <div class="chat" id="chat"><div class="empty">Escribe un mensaje para empezar.<br>Prueba: <b>"Hola, quiero reservar una mesa"</b></div></div>
   <div class="hint">Backend: ${BACKEND_WEBHOOK.replace('/api/webhook/message', '')} · Sin WhatsApp real · Ctrl/Cmd+Enter para enviar</div>
@@ -180,12 +190,23 @@ const HTML = `<!doctype html>
   let lastSeqForPhone = {}; // phone -> último seq visto
   function currentPhone() { return phoneInput.value.replace(/\\D/g, ''); }
 
-  function addBubble(dir, text) {
+  function addBubble(dir, text, options) {
     const row = document.createElement('div');
     row.className = 'row ' + dir;
     const b = document.createElement('div');
     b.className = 'bubble';
     b.textContent = text;
+    if (options && options.length) {
+      const box = document.createElement('div');
+      box.className = 'opts';
+      options.forEach((o) => {
+        const btn = document.createElement('button');
+        btn.textContent = o;
+        btn.onclick = () => { textInput.value = o; send(); };
+        box.appendChild(btn);
+      });
+      b.appendChild(box);
+    }
     row.appendChild(b);
     chat.appendChild(row);
     chat.scrollTop = chat.scrollHeight;
@@ -225,7 +246,7 @@ const HTML = `<!doctype html>
       if (data.messages && data.messages.length) {
         if (chat.querySelector('.empty')) chat.innerHTML = '';
         for (const m of data.messages) {
-          addBubble('in', m.text);
+          addBubble('in', m.text, m.options);
           lastSeqForPhone[phone] = m.seq;
         }
       }
@@ -239,6 +260,11 @@ const HTML = `<!doctype html>
   });
   document.getElementById('new').onclick = () => {
     phoneInput.value = randomPhone();
+    clearChat();
+  };
+  document.getElementById('owner').onclick = () => {
+    phoneInput.value = '${OWNER_PHONE}';
+    nameInput.value = 'Dueño';
     clearChat();
   };
   phoneInput.addEventListener('change', clearChat);

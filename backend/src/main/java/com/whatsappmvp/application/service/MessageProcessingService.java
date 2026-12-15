@@ -419,7 +419,22 @@ public class MessageProcessingService {
                                 ProcessedBy.SYSTEM, 0, pendingSends);
                         return;
                     }
+                    // "ok", "gracias", "jaja" a mitad de la reserva: solo se retoma (no es una pregunta)
+                    if (isSmallTalk(content)) {
+                        sendAndPersistResponse(conversation, remoteJid, reservationResult.text(),
+                                ProcessedBy.SYSTEM, 0, pendingSends);
+                        return;
+                    }
                     String answer = answerQuestionDuringReservation(conversation, content, remoteJid);
+                    if (answer == null) {
+                        // Ni FAQ ni IA la saben: se la pasa al encargado por WhatsApp (el borrador se conserva)
+                        log.info("[Pipeline] Question during reservation without answer → owner");
+                        String transferMsg = humanTransferService.transferToHuman(conversation, "SIN_RESPUESTA", content);
+                        sendAndPersistResponse(conversation, remoteJid,
+                                transferMsg + " Cuando te responda, seguimos con tu reserva.",
+                                ProcessedBy.SYSTEM, 0, pendingSends);
+                        return;
+                    }
                     sendAndPersistResponse(conversation, remoteJid, answer + "\n\n" + reservationResult.text(),
                             ProcessedBy.SYSTEM, 0, pendingSends);
                     return;
@@ -451,7 +466,9 @@ public class MessageProcessingService {
             // Una nota de voz llega aquí solo si no se pudo transcribir (muy larga, sin voz, IA caída)
             String response = messageType == MessageType.AUDIO
                     ? "🎤 No alcancé a entender tu nota de voz. ¿Me lo escribes, por favor?"
-                    : "📎 Recibí tu archivo. Un asesor lo revisará y te responderá pronto. 😊";
+                    // Foto, video o documento que no es un comprobante: lo revisa el encargado de verdad
+                    : humanTransferService.transferToHuman(conversation, "ARCHIVO",
+                            content != null && !content.isBlank() ? content : "(envió un archivo)");
             sendAndPersistResponse(conversation, remoteJid, response, ProcessedBy.SYSTEM, 0, pendingSends);
             return;
         }
@@ -508,6 +525,13 @@ public class MessageProcessingService {
         //     return;
         // }
 
+        // ── PASO 8.2: Cortesías ("gracias", "ok", "jaja") → respuesta corta, sin IA ni encargado ──
+        if (isSmallTalk(content)) {
+            sendAndPersistResponse(conversation, remoteJid, "¡Con gusto! 😊 Si necesitas algo más, aquí estoy.",
+                    ProcessedBy.SYSTEM, 0, pendingSends);
+            return;
+        }
+
         // ── PASO 8.5: Timeout — transferir a humano si pasó demasiado tiempo ──
         if (!firstEverContact && humanTransferService.isTimeoutTriggered(conversation)) {
             log.info("[Pipeline] Timeout triggered → transferring to human");
@@ -526,6 +550,13 @@ public class MessageProcessingService {
             log.info("[Pipeline] No rule/FAQ match → escalating to AI");
             try {
                 OpenAIServiceClient.OpenAIResult aiResult = aiService.generateResponse(conversation.getId(), content);
+                // ── PASO 9.02: La IA no sabe (o no está disponible) → directo al encargado por WhatsApp ──
+                if (aiResult == null || aiResult.needsOwner()) {
+                    log.info("[Pipeline] AI could not answer → transferring to owner");
+                    String transferMsg = humanTransferService.transferToHuman(conversation, "SIN_RESPUESTA", content);
+                    sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
+                    return;
+                }
                 sendAndPersistResponse(conversation, remoteJid, aiResult.getText(), ProcessedBy.AI, aiResult.getTokensUsed(), pendingSends);
 
                 // ── PASO 9.05: Si la IA ofreció un asesor, trackear la oferta ──
@@ -551,18 +582,35 @@ public class MessageProcessingService {
                 }
             } catch (Exception e) {
                 log.error("[Pipeline] AI call failed: {}", e.getMessage());
-                sendAndPersistResponse(conversation, remoteJid,
-                    "Gracias por tu mensaje. Un asesor te atenderá pronto. 😊",
-                    ProcessedBy.SYSTEM, 0, pendingSends);
+                String transferMsg = humanTransferService.transferToHuman(conversation, "SIN_RESPUESTA", content);
+                sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
             }
         } else {
-            log.info("[Pipeline] AI disabled and no match found → generic response");
-            String generic = "Gracias por tu mensaje. En breve un asesor te atenderá. 😊";
-            sendAndPersistResponse(conversation, remoteJid, generic, ProcessedBy.SYSTEM, 0, pendingSends);
+            // IA apagada en el panel: lo que no está en las respuestas del bot lo contesta el encargado
+            log.info("[Pipeline] AI disabled and no match found → owner");
+            String transferMsg = humanTransferService.transferToHuman(conversation, "SIN_RESPUESTA", content);
+            sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
         }
     }
 
     // ── Métodos auxiliares ─────────────────────────────────────────────────────
+
+    private static final java.util.regex.Pattern SMALL_TALK = java.util.regex.Pattern.compile(
+            "(ok+|okey|okay|oki|vale|listo|dale|bueno|perfecto|entendido|super|genial|excelente|chevere|"
+            + "gracias|muchas gracias|mil gracias|grac|ty|thanks|muy amable|que amable|bendiciones|dios le pague|"
+            + "ja(ja)+|je(je)+|jsjs+|xd|ah ok|ah bueno|ya|ya veo|esta bien|todo bien|de una|listo gracias|"
+            + "ok gracias|perfecto gracias|vale gracias|dale gracias|bueno gracias|gracias a usted|a ti|igualmente)"
+            + "( (muchas gracias|gracias|amigo|amiga|veci|senor|senora))?");
+
+    /** Cortesías y confirmaciones sueltas: no son preguntas, no merecen IA ni pasar al encargado. */
+    static boolean isSmallTalk(String text) {
+        if (text == null) return false;
+        String n = java.text.Normalizer.normalize(text.toLowerCase().trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replaceAll("[^a-z ]", " ").replaceAll("\\s+", " ").trim();
+        if (n.isEmpty()) return true;   // solo emojis o signos ("👍", "🙏")
+        return SMALL_TALK.matcher(n).matches();
+    }
 
     private ContactEntity getOrCreateContact(String phone, String displayName) {
         return contactRepository.findByPhone(phone)
@@ -799,7 +847,7 @@ public class MessageProcessingService {
         // Fallback a AI
         try {
             var aiResult = aiService.generateResponse(conversation.getId(), question);
-            if (aiResult != null && aiResult.getText() != null && !aiResult.getText().isBlank()) {
+            if (aiResult != null && !aiResult.needsOwner()) {
                 log.info("[Pipeline] AI response during reservation (tokens: {})", aiResult.getTokensUsed());
                 return aiResult.getText();
             }
@@ -807,8 +855,8 @@ public class MessageProcessingService {
             log.error("[Pipeline] AI error during reservation question: {}", e.getMessage());
         }
 
-        // Default response if nothing works
-        return "Con gusto te ayudo con eso. ¿En qué más puedo ayudarte?";
+        // Ni FAQ ni IA: la contesta el encargado (el que llama hace la transferencia)
+        return null;
     }
 
     /**

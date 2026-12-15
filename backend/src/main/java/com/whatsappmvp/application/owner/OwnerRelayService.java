@@ -67,6 +67,7 @@ public class OwnerRelayService {
     private final com.whatsappmvp.application.service.ReservationService reservationService;
     private final com.whatsappmvp.infrastructure.persistence.jpa.ReservationJpaRepository reservationRepository;
     private final com.whatsappmvp.application.service.PushNotificationService pushNotificationService;
+    private final com.whatsappmvp.infrastructure.persistence.jpa.FaqJpaRepository faqRepository;
 
     /** WhatsApp puede reenviar el mismo mensaje al reconectar: los del dueño no se guardan, así que se recuerdan aquí. */
     private final Set<String> seenOwnerMessages = Collections.newSetFromMap(Collections.synchronizedMap(
@@ -146,6 +147,10 @@ public class OwnerRelayService {
                     .append(" tu mensaje*. (Sigues atendiendo otro chat.)\n");
         }
         sb.append("Cuando termines escribe *#fin* y el bot vuelve a atenderlo.");
+        if (reasonLabel != null && reasonLabel.contains("no sabe responder")) {
+            sb.append("\n\n💡 Después de responderle escribe *#guardar*: el bot aprende tu respuesta "
+                    + "y la próxima vez la contesta solo.");
+        }
         sendToOwnerAfterCommit(sb.toString());
     }
 
@@ -233,6 +238,7 @@ public class OwnerRelayService {
                     LocalDate monday = today().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
                     out.add(Outgoing.toOwner(ownerJid, digest.weeklyReport(monday, today())));
                 }
+                case "guardar", "aprender", "aprende" -> out.add(Outgoing.toOwner(ownerJid, saveAsFaq(arg)));
                 default -> out.add(Outgoing.toOwner(ownerJid, help()));
             }
             return;
@@ -343,6 +349,53 @@ public class OwnerRelayService {
                 + "* (Chat #" + ensureHandoffNumber(c) + ")." + tail));
     }
 
+    /**
+     * #guardar [N]: la última pregunta del cliente y la última respuesta del dueño en ese chat se guardan como
+     * "Respuesta del bot" (FAQ). La próxima vez que alguien pregunte lo mismo, el bot contesta solo.
+     */
+    private String saveAsFaq(String arg) {
+        String digits = OwnerText.digits(arg);
+        Optional<ConversationEntity> target = !digits.isEmpty()
+                ? conversationRepository.findByHandoffNumber(Integer.parseInt(digits.length() > 6 ? digits.substring(0, 6) : digits))
+                : activeConversation();
+        if (target.isEmpty()) {
+            return "¿De cuál chat? Escribe *#guardar* y el número, por ejemplo *#guardar 12*.";
+        }
+        List<MessageEntity> recent = recentMessages(target.get().getId(), 20);
+        String answer = null;
+        String question = null;
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            MessageEntity m = recent.get(i);
+            if (answer == null) {
+                if (m.getDirection() == MessageDirection.OUTBOUND && m.getProcessedBy() == ProcessedBy.HUMAN
+                        && m.getContent() != null && !m.getContent().isBlank()) {
+                    answer = m.getContent().trim();
+                }
+            } else if (m.getDirection() == MessageDirection.INBOUND && m.getContent() != null
+                    && m.getContent().trim().length() >= 6) {
+                question = m.getContent().replaceFirst("^🎤\\s*", "").trim();
+                break;
+            }
+        }
+        if (answer == null || question == null) {
+            return "Primero respóndele al cliente y luego escribe *#guardar*. Así guardo su pregunta con tu respuesta.";
+        }
+        List<String> keywords = com.whatsappmvp.application.service.FaqMatchingService.keywordsFrom(question);
+        if (keywords.isEmpty()) {
+            return "No pude sacar palabras clave de \"" + OwnerText.shorten(question, 80)
+                    + "\". Agrégala desde el panel → Ajustes → Respuestas del bot.";
+        }
+        String q = question.length() > 180 ? question.substring(0, 177) + "…" : question;
+        faqRepository.save(com.whatsappmvp.infrastructure.persistence.entity.FaqItemEntity.builder()
+                .question(q).answer(answer).keywords(keywords.toArray(String[]::new))
+                .priority(50).isActive(true).build());
+        log.info("[Owner] FAQ guardada desde WhatsApp: '{}' ({})", q, keywords);
+        return "✅ *Aprendido.* Cuando alguien pregunte algo como:\n\"" + OwnerText.shorten(q, 120)
+                + "\"\nel bot responderá:\n\"" + OwnerText.shorten(answer, 200) + "\"\n\n"
+                + "Palabras clave: " + String.join(", ", keywords)
+                + ".\nPuedes cambiarla en el panel → Ajustes → Respuestas del bot.";
+    }
+
     /** #aprobar 104 · #rechazar 104 motivo: el aviso al cliente sale solo (ReservationNotificationService). */
     private String payment(String cmd, String arg) {
         String[] parts = arg.trim().split("\\s+", 2);
@@ -401,6 +454,7 @@ public class OwnerRelayService {
                 • *#chats* → clientes que esperan respuesta tuya.
                 • *#hoy* / *#mañana* → reservas del día.
                 • *#semana* → resumen de la semana (reservas, reseñas, preguntas nuevas).
+                • *#guardar* → el bot aprende tu última respuesta para contestarla solo.
                 • *#aprobar 104* → confirma el pago de la reserva #104.
                 • *#rechazar 104 motivo* → pide otro comprobante.
                 • *#ayuda* → este mensaje.""";

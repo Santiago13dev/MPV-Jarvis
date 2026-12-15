@@ -79,6 +79,8 @@ class OwnerWhatsAppModeIntegrationTest extends PostgresTestBase {
     @Autowired com.whatsappmvp.application.owner.OwnerDigestService digest;
     @Autowired com.whatsappmvp.adapter.in.web.TodayController todayController;
     @Autowired com.whatsappmvp.adapter.in.web.ConversationController conversationController;
+    @Autowired com.whatsappmvp.infrastructure.persistence.jpa.FaqJpaRepository faqs;
+    @Autowired com.whatsappmvp.application.service.FaqMatchingService faqMatching;
 
     @BeforeEach
     void ownerConfigured() {
@@ -349,6 +351,26 @@ class OwnerWhatsAppModeIntegrationTest extends PostgresTestBase {
         });
         assertThat(body.tomorrow()).isNotNull();
         assertThat(body.reservations()).isNotNull();
+    }
+
+    @Test
+    void aQuestionTheBotDidNotKnowIsAnsweredByTheOwnerAndLearnedWithGuardar() {
+        ConversationEntity conv = transfer(customer("Paula", "¿tienen aguapanela con queso?"),
+                "SIN_RESPUESTA", "¿tienen aguapanela con queso?");
+        String notice = lastTextTo(OWNER_JID);
+        assertThat(notice).contains("no sabe responder").contains("#guardar");
+
+        ownerSays("Sí, la aguapanela con queso cuesta $6.000 ☕", null);
+        assertThat(lastTextTo(conv.getRemoteJid())).isEqualTo("Sí, la aguapanela con queso cuesta $6.000 ☕");
+
+        ownerSays("#guardar", null);
+        assertThat(lastTextTo(OWNER_JID)).contains("Aprendido").contains("aguapanela");
+        assertThat(faqs.findAll()).anySatisfy(f -> {
+            assertThat(f.getQuestion()).isEqualTo("¿tienen aguapanela con queso?");
+            assertThat(f.getAnswer()).isEqualTo("Sí, la aguapanela con queso cuesta $6.000 ☕");
+        });
+        // La próxima vez la contesta el bot solo
+        assertThat(faqMatching.findMatch("hola, ¿venden aguapanela?")).contains("Sí, la aguapanela con queso cuesta $6.000 ☕");
     }
 
     @Test

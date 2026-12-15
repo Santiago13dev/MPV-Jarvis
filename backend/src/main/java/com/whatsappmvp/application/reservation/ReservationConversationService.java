@@ -320,6 +320,21 @@ public class ReservationConversationService {
         // "ninguno" tras ofrecerle los horarios por pedir una hora por fuera: va al motor (pasa al dueño)
         boolean offHoursAnswer = A_TIME.equals(d.getAwaiting()) && d.getOffHoursAttempts() != null
                 && d.getOffHoursAttempts() >= 1 && TextNormalizer.normalize(text).contains("ninguno");
+        // Un saludo en medio de la reserva ("hola", "buenas"): se saluda y se retoma, sin pasar por la IA
+        if (isBareGreeting(text)) {
+            return Result.reply("¡Hola! 👋 " + reminder(d));
+        }
+        // "otra hora", "más tarde", "ninguna me sirve" mientras se pregunta la hora: se le pide la hora que
+        // necesita. Si la que escribe está por fuera de los horarios, pasa directo al encargado.
+        if ((A_TIME.equals(d.getAwaiting()) || A_TIME_ANY.equals(d.getAwaiting())) && !x.time().hasTime() && !x.time().hasPeriod()
+                && wantsAnotherTime(text)) {
+            int tries = d.getOffHoursAttempts() != null ? d.getOffHoursAttempts() : 0;
+            if (tries >= 1) {
+                return offHoursToOwner(d, conv, text);
+            }
+            d.setOffHoursAttempts(1);
+            return ask(d, A_TIME, msg.askOtherTime());
+        }
         if (x.isEmpty() && !awaitingSurvey && !partyPollAnswer && !offHoursAnswer) {
             return Result.question(reminder(d));
         }
@@ -1234,6 +1249,23 @@ public class ReservationConversationService {
     }
 
     /** Lo que se le recuerda al cliente tras responder una pregunta ajena. */
+    /** "hola", "buenas tardes", "holaa" — sin pregunta ni otro contenido. */
+    static boolean isBareGreeting(String text) {
+        if (text == null) return false;
+        String n = TextNormalizer.normalize(text).replaceAll("[^a-z ]", " ").replaceAll("\\s+", " ").trim();
+        return n.matches("(hola+|holi|ola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|que mas|saludos)"
+                + "( (como estas|como estan|que tal|amigo|amiga|senor|senora|veci|vecino|vecina))?");
+    }
+
+    /** "otra hora", "otro horario", "más tarde", "ninguna me sirve", "en la noche"… sin decir la hora. */
+    static boolean wantsAnotherTime(String text) {
+        if (text == null) return false;
+        String n = TextNormalizer.normalize(text);
+        return n.matches(".*\\b(otra hora|otro horario|otra franja|otro turno|mas tarde|mas temprano|en la noche|"
+                + "por la noche|en la tarde|ninguna (me|nos) sirve|ninguno (me|nos) sirve|no me sirve|no nos sirve|"
+                + "no me sirven|ninguna de esas|ninguno de esos|ninguna|ninguno|otra diferente|una diferente)\\b.*");
+    }
+
     private String reminder(ReservationDraftEntity d) {
         String subject = switch (d.getMode()) {
             case CREATE -> "tu reserva";

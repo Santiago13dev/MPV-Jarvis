@@ -1,0 +1,74 @@
+# ============================================================
+# Prueba local en un computador (Windows/Mac) — NO es para el servidor.
+# Puertos propios para no chocar con otros proyectos:
+#   panel http://localhost:14200 · servidor http://localhost:18080
+# Uso: probar-en-mi-pc.bat (o: docker compose -p bendito-pruebas -f docker-compose.pruebas.yml up -d --build)
+# ============================================================
+name: bendito-pruebas
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: bendito_pruebas_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: whatsapp_mvp
+      POSTGRES_USER: wamvp_user
+      POSTGRES_PASSWORD: devpassword123
+    volumes:
+      - pruebas_postgres:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wamvp_user -d whatsapp_mvp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bendito_pruebas_backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/whatsapp_mvp
+      SPRING_DATASOURCE_USERNAME: wamvp_user
+      SPRING_DATASOURCE_PASSWORD: devpassword123
+      JWT_SECRET: devsecretlongstringforjwtatleast64charslongfortesting123456
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-openai/gpt-oss-20b}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.groq.com/openai/v1}
+      # El simulador de WhatsApp corre en el computador (fuera de Docker)
+      WA_SERVICE_URL: http://host.docker.internal:3001
+      WA_WEBHOOK_SECRET: devsecret
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: admin123
+      ADMIN_PHONE: ${ADMIN_PHONE:-573142617362}
+      OUTBOUND_DELAY_MIN_MS: 0
+      OUTBOUND_DELAY_MAX_MS: 200
+      OUTBOUND_MIN_DELAY_MS: 0
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "18080:8080"
+    volumes:
+      - pruebas_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: bendito_pruebas_frontend
+    restart: unless-stopped
+    ports:
+      - "14200:80"
+    depends_on:
+      - backend
+
+volumes:
+  pruebas_postgres:
+  pruebas_uploads:

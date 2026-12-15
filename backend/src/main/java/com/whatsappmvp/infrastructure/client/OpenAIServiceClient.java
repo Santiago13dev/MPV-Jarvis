@@ -44,7 +44,7 @@ public class OpenAIServiceClient {
     public OpenAIResult complete(String systemPrompt, List<Map<String, String>> conversationHistory, String userMessage) {
         if (props.getOpenai().getApiKey() == null || props.getOpenai().getApiKey().isBlank()) {
             log.warn("[OpenAI] API key not configured — returning fallback response");
-            return new OpenAIResult("En este momento no puedo procesar tu consulta. Un asesor te contactará pronto. 🙏", 0);
+            return OpenAIResult.unavailable();
         }
 
         // Construir array de mensajes
@@ -106,15 +106,39 @@ public class OpenAIServiceClient {
     }
 
     private OpenAIResult fallback() {
-        return new OpenAIResult(
-                "En este momento estoy teniendo dificultades. Un asesor te atenderá muy pronto. 🙏",
-                0
-        );
+        return OpenAIResult.unavailable();
     }
 
+    /**
+     * Respuesta de la IA. {@code unavailable} = no hubo IA (sin clave, error o caída): el pipeline le pasa la
+     * pregunta al encargado en vez de inventar o prometer algo.
+     */
     @Data
     public static class OpenAIResult {
+        /** Lo que la IA escribe cuando la pregunta es del restaurante y no está en la información oficial. */
+        public static final String HANDOFF_MARKER = "[PASAR_AL_ENCARGADO]";
+
         private final String text;
         private final int tokensUsed;
+        private final boolean unavailable;
+
+        public OpenAIResult(String text, int tokensUsed) {
+            this(text, tokensUsed, false);
+        }
+
+        public OpenAIResult(String text, int tokensUsed, boolean unavailable) {
+            this.text = text;
+            this.tokensUsed = tokensUsed;
+            this.unavailable = unavailable;
+        }
+
+        static OpenAIResult unavailable() {
+            return new OpenAIResult("", 0, true);
+        }
+
+        /** La IA no pudo o no supo responder: la pregunta debe ir al encargado. */
+        public boolean needsOwner() {
+            return unavailable || text == null || text.isBlank() || text.contains(HANDOFF_MARKER);
+        }
     }
 }

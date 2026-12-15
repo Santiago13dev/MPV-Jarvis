@@ -22,6 +22,7 @@ class FaqMatchingServiceTest {
     private static final String MASCOTA = "¡Sí! Somos un restaurante pet friendly.";
     private static final String PARQUEADERO = "Sí, contamos con parqueadero público para carros y motos.";
     private static final String PARQUEADERO_MOTOS = "Sí, el parqueadero público también es para motos.";
+    private static final String COMIDA = "Chicharrón certificado, churrasco calentano y tinto por cortesía.";
     private static final String POLITICA_CANCELACION =
             "Si cancelas, no hay devolución en dinero; el valor queda para otra fecha.";
 
@@ -46,7 +47,9 @@ class FaqMatchingServiceTest {
                 faq("¿Puedo cancelar mi reserva?", "Sí. Avísame con anticipación.",
                         "cancelar mi reserva", "cancelar la reserva", "cancelacion de reserva", "cancelar"),
                 faq("¿Cuál es la política de cancelación?", POLITICA_CANCELACION,
-                        "politica de cancelacion", "cancelacion", "cancelar", "devolucion")));
+                        "politica de cancelacion", "cancelacion", "cancelar", "devolucion"),
+                // "tinto" solo aparece en la respuesta, no en las keywords
+                faq("¿Qué tipo de comida venden?", COMIDA, "tipo de comida", "que comida venden")));
     }
 
     @Test
@@ -91,5 +94,14 @@ class FaqMatchingServiceTest {
     void sharedPrefixKeywordsDoNotStealTheSpecificPolicyFaq() {
         assertThat(service.findMatch("¿Cuál es la política de cancelación?"))
                 .contains(POLITICA_CANCELACION);
+    }
+
+    @Test
+    void aWordThatOnlyOneFaqMentionsFindsItEvenIfItIsNotAKeyword() {
+        assertThat(service.findMatch("¿tienen tinto?")).contains(COMIDA);
+        // Palabras que no están en ninguna FAQ no se inventan una respuesta
+        assertThat(service.findMatch("¿tienen aguapanela?")).isEmpty();
+        // Si alguna palabra del mensaje no está en esa FAQ, no se usa (mejor la IA que una FAQ equivocada)
+        assertThat(service.findMatch("¿el tinto lo dan en vaso de icopor?")).isEmpty();
     }
 }
