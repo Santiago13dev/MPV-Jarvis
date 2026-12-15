@@ -70,7 +70,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-wamvp_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-devpassword123}
       JWT_SECRET: ${JWT_SECRET:-devsecretlongstringforjwtatleast64charslongfortesting123456}
-      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      JWT_EXPIRATION_MS: ${PANEL_SESSION_MS:-2592000000}   # 30 días (variable nueva: ignora el 24h viejo del .env)
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-openai/gpt-oss-20b}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.groq.com/openai/v1}

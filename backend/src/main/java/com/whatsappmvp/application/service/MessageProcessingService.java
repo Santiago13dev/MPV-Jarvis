@@ -387,6 +387,25 @@ public class MessageProcessingService {
         // ── PASO 5.55: Transferencia a humano (keywords) ─────────────────────
         // Va ANTES del motor de reservas: si el cliente pide un asesor, esa petición manda sobre cualquier
         // borrador de reserva en curso (si no, el motor respondería con el recordatorio y lo dejaría atrapado).
+        // Hojas de vida / "¿están contratando?": eso lo decide el dueño, directo a su WhatsApp
+        if (isJobInquiry(normalizedContent)) {
+            log.info("[Pipeline] Job inquiry → owner");
+            reservationConversation.discardDraft(conversation);
+            String transferMsg = humanTransferService.transferToHuman(conversation, "EMPLEO", content);
+            sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
+            return;
+        }
+
+        // Las únicas dos preguntas del menú que el bot no sabe: precio de bebidas y para cuántos alcanza la picada
+        String ownerQuestion = ownerOnlyQuestion(normalizedContent);
+        if (ownerQuestion != null) {
+            log.info("[Pipeline] {} → owner", ownerQuestion);
+            reservationConversation.discardDraft(conversation);
+            String transferMsg = humanTransferService.transferToHuman(conversation, ownerQuestion, content);
+            sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
+            return;
+        }
+
         if (humanTransferService.hasTransferKeyword(normalizedContent)) {
             log.info("[Pipeline] HUMAN TRANSFER keyword detected → transferring to human");
             reservationConversation.discardDraft(conversation);
@@ -412,9 +431,12 @@ public class MessageProcessingService {
                 }
                 case QUESTION_WITH_REMINDER -> {
                     // Pregunta ajena durante una reserva: se responde y se conserva el borrador
-                    if (isMenuRequest(normalizedContent)) {
+                    if ((isMenuRequest(normalizedContent) || isPriceListRequest(normalizedContent))
+                            && specificMenuFaq(content).isEmpty()) {
                         // El menú es un PDF: se envía y luego se retoma la reserva
-                        sendMenuPdf(conversation, remoteJid, pendingSends);
+                        sendMenuPdf(conversation, remoteJid, pendingSends, isPriceListRequest(normalizedContent)
+                                ? "¡Claro! Aquí te mando el menú con los precios 🍽️"
+                                : "📋 ¡Claro! Aquí tienes nuestro menú completo. 🍽️");
                         sendAndPersistResponse(conversation, remoteJid, reservationResult.text(),
                                 ProcessedBy.SYSTEM, 0, pendingSends);
                         return;
@@ -446,7 +468,9 @@ public class MessageProcessingService {
         // ── PASO 5.62: Ubicación del restaurante ─────────────────────────────
         if (isLocationRequest(normalizedContent)) {
             log.info("[Pipeline] LOCATION request → sending restaurant location");
-            String locationMsg = "📍 Estamos ubicados en:\n*BENDITO CHICHARRÓN*\nSibaté, Cundinamarca\n\nTe envío la ubicación exacta:";
+            String locationMsg = "📍 Estamos ubicados en:\n*BENDITO CHICHARRÓN*\nSibaté, Cundinamarca\n\n"
+                    + "🚌 *En bus:* desde Bogotá toma uno hacia Soacha; en Soacha toma uno para Sibaté "
+                    + "y bájate *después del túnel*.\n\nTe envío la ubicación exacta:";
             sendAndPersistResponse(conversation, remoteJid, locationMsg, ProcessedBy.SYSTEM, 0, pendingSends);
             queueLocation(conversation, remoteJid, pendingSends,
                     4.49083, -74.25944, "BENDITO CHICHARRÓN — Sibaté, Cundinamarca");
@@ -454,9 +478,18 @@ public class MessageProcessingService {
         }
 
         // ── PASO 5.65: Solicitud de menú — enviar PDF ─────────────────────────
-        if (isMenuRequest(normalizedContent)) {
+        // Una pregunta concreta que menciona el menú ("¿tienen menú infantil?", "¿qué platos hay al barril?",
+        // "¿qué tienen de tomar?") la contesta su FAQ; el PDF es para cuando piden la carta en general.
+        if (isMenuRequest(normalizedContent) || isPriceListRequest(normalizedContent)) {
+            var specific = specificMenuFaq(content);
+            if (specific.isPresent()) {
+                sendAndPersistResponse(conversation, remoteJid, specific.get(), ProcessedBy.FAQ, 0, pendingSends);
+                return;
+            }
             log.info("[Pipeline] MENU request → sending PDF");
-            sendMenuPdf(conversation, remoteJid, pendingSends);
+            sendMenuPdf(conversation, remoteJid, pendingSends, isPriceListRequest(normalizedContent)
+                    ? "¡Claro! Aquí te mando el menú con los precios 🍽️"
+                    : "📋 ¡Claro! Aquí tienes nuestro menú completo. 🍽️");
             return;
         }
 
@@ -481,6 +514,13 @@ public class MessageProcessingService {
         // Keywords y FAQs funcionan SIEMPRE (dentro o fuera de horario) y ANTES de la
         // bienvenida: si el primer mensaje del cliente es una pregunta ("¿tienen wifi?")
         // se contesta en vez de devolver solo el saludo.
+
+        // 6.9 — "¿Están abiertos hoy?" / "¿abren mañana?": con la fecha y la hora reales
+        var openingAnswer = OpeningHours.answer(content, LocalDateTime.now(java.time.ZoneId.of("America/Bogota")));
+        if (openingAnswer.isPresent()) {
+            sendAndPersistResponse(conversation, remoteJid, openingAnswer.get(), ProcessedBy.SYSTEM, 0, pendingSends);
+            return;
+        }
 
         // 7A — Keywords
         var keywordMatch = keywordMatchingService.findMatch(content);
@@ -601,6 +641,48 @@ public class MessageProcessingService {
             + "ja(ja)+|je(je)+|jsjs+|xd|ah ok|ah bueno|ya|ya veo|esta bien|todo bien|de una|listo gracias|"
             + "ok gracias|perfecto gracias|vale gracias|dale gracias|bueno gracias|gracias a usted|a ti|igualmente)"
             + "( (muchas gracias|gracias|amigo|amiga|veci|senor|senora))?");
+
+    private static final java.util.regex.Pattern JOB = java.util.regex.Pattern.compile(
+            ".*\\b(busco trabajo|buscando trabajo|busco empleo|buscando empleo|necesitan personal|necesitan gente|"
+            + "estan contratando|estan necesitando personal|contratan personal|hoja de vida|hojas de vida|vacante|vacantes|"
+            + "trabajar con ustedes|trabajar alla|trabajar ahi|trabajar en el restaurante|oportunidad de trabajo|"
+            + "oferta de trabajo|ofertas de trabajo|ofertas de empleo|hay trabajo|hay empleo|dan trabajo|necesitan meser[oa]s?|"
+            + "necesitan cociner[oa]s?)\\b.*");
+
+    private static final java.util.regex.Pattern PRICE_WORDS = java.util.regex.Pattern.compile(
+            ".*\\b(cuanto vale|cuanto valen|cuanto cuesta|cuanto cuestan|cuanto sale|cuanto salen|cuanto es|"
+            + "a como|a cuanto|precio|precios|valor|valores|que vale|que valen|cuanto cobran)\\b.*");
+    private static final java.util.regex.Pattern DRINK_WORDS = java.util.regex.Pattern.compile(
+            ".*\\b(cervezas?|polas?|cocteles?|coctel|cocteleria|coctails?|cocktails?|tragos?|licor|licores|"
+            + "aguardiente|guaro|ron|whisky|vino|vinos|jugos?|limonadas?|gaseosas?|agua|bebidas?|micheladas?|"
+            + "refajos?|botellas?|cervecita|traguito)\\b.*");
+    private static final java.util.regex.Pattern PICADA = java.util.regex.Pattern.compile(".*\\bpicadas?\\b.*");
+    private static final java.util.regex.Pattern PICADA_PORTION = java.util.regex.Pattern.compile(
+            ".*\\b(cuant[oa]s personas|cuant[oa]s comen|cuanta gente|para cuant[oa]s|alcanza|alcanzan|alcanzara|"
+            + "rinde|rinden|porcion|porciones|tamano|que tan grande|es grande|son grandes|sirve para|"
+            + "comen cuant[oa]s|comen (\\d+|dos|tres|cuatro|cinco|seis)|"
+            + "picadas?( (\\d|uno|dos|tres))?( (es|sirve|alcanza|rinde|da))? para (\\d+|dos|tres|cuatro|cinco|seis|siete|ocho|diez) personas?)\\b.*");
+
+    /**
+     * Dos preguntas puntuales que solo sabe el dueño: el precio de las bebidas (no está en la carta) y
+     * para cuántas personas alcanza cada picada. Todo lo demás del menú lo responde el bot.
+     */
+    static String ownerOnlyQuestion(String normalizedContent) {
+        if (normalizedContent == null) return null;
+        String n = java.text.Normalizer.normalize(normalizedContent.toLowerCase(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        if (PRICE_WORDS.matcher(n).matches() && DRINK_WORDS.matcher(n).matches()) return "PRECIO_BEBIDAS";
+        if (PICADA.matcher(n).matches() && PICADA_PORTION.matcher(n).matches()) return "PORCION_PICADA";
+        return null;
+    }
+
+    /** Preguntas de empleo: las responde el dueño. */
+    static boolean isJobInquiry(String normalizedContent) {
+        if (normalizedContent == null) return false;
+        String n = java.text.Normalizer.normalize(normalizedContent.toLowerCase(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        return JOB.matcher(n).matches();
+    }
 
     /** Cortesías y confirmaciones sueltas: no son preguntas, no merecen IA ni pasar al encargado. */
     static boolean isSmallTalk(String text) {
@@ -752,8 +834,17 @@ public class MessageProcessingService {
                normalizedContent.contains("ubicación") ||
                normalizedContent.contains("ubican") ||
                normalizedContent.contains("ubicada") ||
-               normalizedContent.contains("encuentran") ||
-               normalizedContent.contains("encuentra") ||
+               normalizedContent.contains("donde se encuentra") ||
+               normalizedContent.contains("donde queda") ||
+               normalizedContent.contains("que bus") ||
+               normalizedContent.contains("en bus") ||
+               normalizedContent.contains("buseta") ||
+               normalizedContent.contains("transporte publico") ||
+               normalizedContent.contains("transporte público") ||
+               normalizedContent.contains("como llegar") ||
+               normalizedContent.contains("cómo llegar") ||
+               normalizedContent.contains("dónde queda") ||
+               normalizedContent.contains("dónde se encuentra") ||
                normalizedContent.contains("dónde están") ||
                normalizedContent.contains("donde estan") ||
                normalizedContent.contains("donde esta") ||
@@ -764,14 +855,31 @@ public class MessageProcessingService {
                normalizedContent.contains("cómo llego") ||
                normalizedContent.contains("dirección") ||
                normalizedContent.contains("direccion") ||
-               normalizedContent.contains("quedan") ||
-               normalizedContent.contains("queda") ||
                normalizedContent.contains("location");
     }
 
     /**
      * Detecta si el usuario quiere ver el menú/cart del restaurante.
      */
+    /** FAQ fuerte (no la genérica de "precios del menú") para una pregunta que nombra el menú/los platos. */
+    private java.util.Optional<String> specificMenuFaq(String content) {
+        return faqMatchingService.findMatch(content,
+                f -> f.getQuestion() != null && f.getQuestion().startsWith("¿Cuánto valen los platos"), 3);
+    }
+
+    private static final java.util.regex.Pattern PRICE_LIST = java.util.regex.Pattern.compile(
+            ".*\\b(precios|lista de precios|cuanto valen los platos|cuanto cuestan los platos|cuanto cuesta la comida|"
+            + "cuanto vale la comida|cuanto vale comer|cuanto cuesta comer|valores de los platos|que precios manejan|"
+            + "que precios tienen|precio de los platos|precio de la comida|que tan caro)\\b.*");
+
+    /** "¿Qué precios manejan?", "¿cuánto vale la comida?": se manda el menú con los precios. */
+    static boolean isPriceListRequest(String normalizedContent) {
+        if (normalizedContent == null) return false;
+        String n = java.text.Normalizer.normalize(normalizedContent.toLowerCase(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        return PRICE_LIST.matcher(n).matches();
+    }
+
     private boolean isMenuRequest(String normalizedContent) {
         if (normalizedContent == null || normalizedContent.isBlank()) return false;
         return normalizedContent.contains("menu") ||
@@ -794,13 +902,13 @@ public class MessageProcessingService {
      * Envía el PDF del menú al usuario.
      * El PDF está en static resources: /menu-bendito-chicharron.pdf
      */
-    private void sendMenuPdf(ConversationEntity conversation, String remoteJid, List<PendingSend> pendingSends) {
+    private void sendMenuPdf(ConversationEntity conversation, String remoteJid, List<PendingSend> pendingSends,
+                             String introMessage) {
         String targetJid = remoteJid != null && !remoteJid.isBlank()
                 ? remoteJid
                 : conversation.getContact().getPhone() + "@s.whatsapp.net";
 
         // Texto introductorio antes del PDF
-        String introMessage = "📋 ¡Claro! Aquí tienes nuestro menú completo. 🍽️";
         sendAndPersistResponse(conversation, remoteJid, introMessage, ProcessedBy.SYSTEM, 0, pendingSends);
 
         // Ruta local del PDF dentro del container whatsapp-service
@@ -829,6 +937,9 @@ public class MessageProcessingService {
      */
     private String answerQuestionDuringReservation(ConversationEntity conversation, String question, String remoteJid) {
         log.info("[Pipeline] Answering question during reservation flow: {}", question);
+
+        var opening = OpeningHours.answer(question, LocalDateTime.now(java.time.ZoneId.of("America/Bogota")));
+        if (opening.isPresent()) return opening.get();
 
         // Intentar FAQ matching primero
         var faqMatch = faqMatchingService.findMatch(question);

@@ -73,12 +73,23 @@ app.listen(config.port, async () => {
 });
 
 // Graceful shutdown
-process.on('SIGTERM', async () => {
-  logger.info('SIGTERM received — shutting down gracefully');
-  try { await waClient.disconnect(); } catch (_) {}
+// Al apagar el contenedor NO se cierra la sesión de WhatsApp (logout): solo se cierra el socket,
+// así el bot vuelve solo después de un deploy o reinicio sin pedir QR.
+async function gracefulShutdown(signal) {
+  logger.info({ signal }, 'Apagando — la sesión de WhatsApp queda guardada');
+  try {
+    if (typeof waClient.shutdown === 'function') await waClient.shutdown();
+  } catch (_) {}
   process.exit(0);
-});
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 process.on('unhandledRejection', (reason) => {
   logger.error({ reason }, 'Unhandled Promise Rejection');
+});
+
+// Un error inesperado de Baileys no debe tumbar el proceso (Docker lo reiniciaría y se perdería el estado)
+process.on('uncaughtException', (err) => {
+  logger.error({ err: err?.message, stack: err?.stack }, 'Uncaught exception — el servicio sigue corriendo');
 });

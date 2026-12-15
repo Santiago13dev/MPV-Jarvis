@@ -117,8 +117,9 @@ Desde ese celular el dueño le escribe al WhatsApp del restaurante:
 
 A los clientes les llega un recordatorio el día anterior a su reserva (entre 10 a.m. y 8 p.m.).
 
-**Reseñas en Google:** en el panel → Configuración → **Enlace para reseñas en Google**, pega el enlace de
-"Pedir reseñas" de Google Business Profile (empieza por `https://`). Al día siguiente de cada reserva el bot le
+**Reseñas en Google:** ya viene configurado el enlace directo
+`https://search.google.com/local/writereview?placeid=ChIJ80YWPwALP44Rs8Fz5aHh-aU` (se puede cambiar en el panel →
+Ajustes → Datos del restaurante). Al día siguiente de cada reserva el bot le
 pregunta al cliente cómo le fue; a quien da 4 o 5 estrellas le envía ese enlace, y si alguien da 3 o menos, el
 dueño recibe la calificación y el comentario por WhatsApp. Sin enlace configurado, solo da las gracias.
 
@@ -127,6 +128,16 @@ el dueño recibe el resumen de la semana (también con `#semana`).
 
 **Prueba rápida:** desde el celular del dueño escribe `#ayuda` al WhatsApp del restaurante. Desde otro celular
 escribe "quiero hablar con un asesor": al dueño le debe llegar el aviso; respóndele y el mensaje le llega al cliente.
+
+**Backup automático todas las noches (recomendado, una sola vez):**
+
+```bash
+( crontab -l 2>/dev/null; echo "30 3 * * * cd /opt/MPV-Jarvis && bash scripts/backup-db.sh >> /var/log/bendito-backup.log 2>&1" ) | crontab -
+```
+
+**Sesión del panel:** dura 30 días (`PANEL_SESSION_MS` en el `.env`). La conexión de WhatsApp ya NO se cierra al
+reiniciar o actualizar: el bot vuelve solo, sin escanear el QR otra vez. Los mensajes que lleguen mientras el
+backend reinicia se reintentan durante ~4 minutos, así que no se pierden.
 
 ## 6. Si algo sale muy mal: volver al backup
 

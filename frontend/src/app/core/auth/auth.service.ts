@@ -50,7 +50,11 @@ export class AuthService {
     if (!token) return false;
     // Verificar expiración del token
     try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
+      // El JWT viene en base64url ('-' y '_', sin '='): atob() solo entiende base64 normal, y con
+      // ciertos tokens fallaba y sacaba al dueño del panel aunque la sesión siguiera vigente.
+      let part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (part.length % 4) part += '=';
+      const payload = JSON.parse(atob(part));
       return payload.exp * 1000 > Date.now();
     } catch {
       return false;

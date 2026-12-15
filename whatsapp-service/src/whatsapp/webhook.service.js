@@ -211,7 +211,35 @@ async function forwardExternalMessage(payload) {
 /**
  * POST común: WhatsApp Service → Spring Boot
  */
-async function postIncoming(payload) {
+// Si el backend está reiniciando (deploy, actualización) el mensaje no se pierde: se reintenta
+// durante ~4 minutos. El backend ignora duplicados por waMessageId, así que reintentar es seguro.
+const RETRY_DELAYS_MS = [3_000, 6_000, 12_000, 20_000, 40_000, 60_000, 90_000];
+
+function isRetryable(err) {
+  const status = err?.response?.status;
+  return !status || status >= 500 || status === 429;   // sin respuesta (caído / timeout) o error del servidor
+}
+
+async function postIncoming(payload, attempt = 0) {
+  try {
+    await postIncomingOnce(payload);
+  } catch (err) {
+    if (isRetryable(err) && attempt < RETRY_DELAYS_MS.length) {
+      const delay = RETRY_DELAYS_MS[attempt];
+      logger.warn(
+        { phone: payload.phone, attempt: attempt + 1, delayMs: delay, err: err?.message },
+        '[Webhook] El backend no respondió — se reintenta el mensaje',
+      );
+      setTimeout(() => {
+        postIncoming(payload, attempt + 1).catch(() => {});
+      }, delay);
+      return;
+    }
+    throw err;
+  }
+}
+
+async function postIncomingOnce(payload) {
   const { mediaBase64, ...loggable } = payload;
   logger.debug({ payload: loggable, hasMedia: !!mediaBase64 }, '[Webhook] Forwarding incoming message to backend');
 
