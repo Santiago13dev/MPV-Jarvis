@@ -43,6 +43,7 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
     @Autowired ContactJpaRepository contacts;
     @Autowired ConversationJpaRepository conversations;
     @Autowired ReservationJpaRepository reservations;
+    @Autowired com.whatsappmvp.application.service.FaqMatchingService faqMatching;
 
     private ConversationEntity newConversation(String phone) {
         ContactEntity contact = contacts.save(ContactEntity.builder()
@@ -216,5 +217,25 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         assertThat(late.text()).contains("encargado");
         assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus())
                 .isEqualTo(ConversationStatus.HUMAN_TAKEOVER);
+    }
+
+    @Test
+    void reservationsAreOnlyOnTheListedDaysAndOtroDiaGoesStraightToTheOwner() {
+        String phone = String.valueOf(PHONES.incrementAndGet());
+        ConversationEntity conv = newConversation(phone);
+        Result askDay = answerOpeningQuestions(conv, phone, say(conv, phone, "quiero reservar para 6", "d-1"), "d-1");
+        assertThat(askDay.text()).contains("únicamente").contains("Otro día");
+        assertThat(askDay.poll().options()).last().isEqualTo("Otro día 🙋");
+
+        Result handoff = say(conv, phone, "Otro día 🙋", "d-2");
+        assertThat(handoff.text()).contains("encargado");
+        assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus())
+                .isEqualTo(ConversationStatus.HUMAN_TAKEOVER);
+    }
+
+    @Test
+    void daviplataIsAcceptedWithTheSameNumberAsNequi() {
+        assertThat(faqMatching.findMatch("¿reciben daviplata?"))
+                .hasValueSatisfying(a -> assertThat(a).contains("Daviplata").contains("314 261 7362"));
     }
 }

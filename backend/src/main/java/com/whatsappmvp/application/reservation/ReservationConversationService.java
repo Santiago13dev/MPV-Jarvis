@@ -324,6 +324,12 @@ public class ReservationConversationService {
         if (isBareGreeting(text)) {
             return Result.reply("¡Hola! 👋 " + reminder(d));
         }
+        // "Otro día" (opción de la encuesta) o "ninguno de esos días" mientras se pregunta el día:
+        // las reservas son solo esos días, así que lo revisa el encargado directamente.
+        if (A_DATE.equals(d.getAwaiting()) && !x.date().isResolved() && wantsAnotherDay(text)) {
+            deleteDraft(d);
+            return Result.reply(humanTransferService.transferToHuman(conv, "FECHA_ESPECIAL", text));
+        }
         // "otra hora", "más tarde", "ninguna me sirve" mientras se pregunta la hora: se le pide la hora que
         // necesita. Si la que escribe está por fuera de los horarios, pasa directo al encargado.
         if ((A_TIME.equals(d.getAwaiting()) || A_TIME_ANY.equals(d.getAwaiting())) && !x.time().hasTime() && !x.time().hasPeriod()
@@ -533,10 +539,10 @@ public class ReservationConversationService {
             return ask(d, A_PARTY, msg.askPartySize(type), poll("¿Para cuántas personas?", opts));
         }
         if (d.getSlotDate() == null) {
-            List<String> dates = dateOptions(type);
-            return dates.size() >= 2
-                    ? ask(d, A_DATE, msg.askDate(d.getPartySize(), type), poll("¿Para qué día?", dates))
-                    : ask(d, A_DATE, msg.askDate(d.getPartySize(), type));
+            List<String> dates = new java.util.ArrayList<>(dateOptions(type));
+            // Última opción: otro día → el encargado revisa si es posible
+            dates.add(ReservationMessages.OTHER_DAY_OPTION);
+            return ask(d, A_DATE, msg.askDate(d.getPartySize(), type), poll("¿Para qué día?", dates));
         }
 
         // Problemas a nivel de día / grupo (día cerrado, bloqueado, grupo demasiado grande...)
@@ -1255,6 +1261,15 @@ public class ReservationConversationService {
         String n = TextNormalizer.normalize(text).replaceAll("[^a-z ]", " ").replaceAll("\\s+", " ").trim();
         return n.matches("(hola+|holi|ola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|que mas|saludos)"
                 + "( (como estas|como estan|que tal|amigo|amiga|senor|senora|veci|vecino|vecina))?");
+    }
+
+    /** "Otro día", "otra fecha", "ninguno de esos días", "entre semana"… sin decir una fecha concreta. */
+    static boolean wantsAnotherDay(String text) {
+        if (text == null) return false;
+        String n = TextNormalizer.normalize(text);
+        return n.matches(".*\\b(otro dia|otra fecha|otros dias|otras fechas|ninguno de esos|ninguna de esas|"
+                + "ninguno me sirve|ninguna me sirve|no me sirve ninguno|no puedo esos dias|no puedo ese dia|"
+                + "entre semana|otro dia de la semana)\\b.*");
     }
 
     /** "otra hora", "otro horario", "más tarde", "ninguna me sirve", "en la noche"… sin decir la hora. */
