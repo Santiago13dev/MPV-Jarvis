@@ -293,16 +293,26 @@ public class ReservationMessages {
         return "Perfecto. ¿A qué hora del " + date(date) + " te gustaría reservar?";
     }
 
+    /** Opción extra de la encuesta de horas: lleva al encargado (ver wantsAnotherTime). */
+    public static final String OTHER_TIME_OPTION = "Otro horario 🙋";
+
+    /** Al final de "ese día no atendemos": el cliente puede pedir que el encargado lo revise. */
+    private static final String SPECIAL_DAY_HINT = "\n\nSi necesitas sí o sí esa fecha, escribe *encargado* y le paso "
+            + "tu solicitud para que revise si es posible. 🙋";
+
     public String offerSlots(LocalDate date, int partySize, ReservationType type, List<LocalTime> slots) {
         String who = type == ReservationType.VIP ? "el espacio VIP" : "" + partySize + " personas";
         return "Para " + who + " el " + date(date) + " tengo disponibilidad " + orJoin(
-                slots.stream().map(t -> atTime(t)).toList()) + ". ¿Cuál prefieres?";
+                slots.stream().map(t -> atTime(t)).toList()) + ". ¿Cuál prefieres?\n\n"
+                + "Si necesitas otra hora, elige *" + OTHER_TIME_OPTION + "* y le paso tu solicitud al encargado "
+                + "para revisar si es posible. 🙋";
     }
 
     public String noSlotsThatDay(LocalDate date, List<LocalDate> nextDays) {
         String base = "Para el " + date(date) + " ya no tengo horarios disponibles con ese tamaño de grupo.";
-        return nextDays.isEmpty() ? base
-                : base + " Puedo revisar el " + orJoin(nextDays.stream().map(this::date).toList()) + ". ¿Te sirve?";
+        return (nextDays.isEmpty() ? base
+                : base + " Puedo revisar el " + orJoin(nextDays.stream().map(this::date).toList()) + ". ¿Te sirve?")
+                + SPECIAL_DAY_HINT;
     }
 
     public String noSlotsInPeriod(LocalDate date) {
@@ -433,7 +443,7 @@ public class ReservationMessages {
                             + operatingDaysText(ReservationType.NORMAL) + "?" + offerDays(c.nextOperatingDays());
                 }
                 yield "Para el " + date(c.date()) + " no tenemos servicio. Atendemos únicamente "
-                        + operatingDaysText(c.type()) + "." + offerDays(c.nextOperatingDays());
+                        + operatingDaysText(c.type()) + "." + offerDays(c.nextOperatingDays()) + SPECIAL_DAY_HINT;
             }
             case PAST_DATE -> "Esa fecha ya pasó." + offerDays(c.nextOperatingDays());
             case BLOCKED -> {
@@ -441,7 +451,7 @@ public class ReservationMessages {
                         + " no estamos recibiendo reservas.";
                 yield !altTimes.isEmpty()
                         ? base + " Tengo disponibilidad " + orJoin(altTimes) + ". ¿Cuál prefieres?"
-                        : base + offerDays(c.nextOperatingDays());
+                        : base + offerDays(c.nextOperatingDays()) + SPECIAL_DAY_HINT;
             }
             case INVALID_SLOT -> "Tomamos reservas en estos horarios: " + slotListText() + ". ¿Cuál prefieres?";
             case SLOT_PASSED -> !altTimes.isEmpty()
