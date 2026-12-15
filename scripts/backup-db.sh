@@ -36,9 +36,22 @@ fi
 gzip "$BACKUP_FILE"
 echo "✅ Backup creado: ${BACKUP_FILE}.gz"
 
+# Copia aparte de las FAQs en CSV: se abre en Excel y sirve para revisarlas o recuperarlas
+# una por una sin restaurar toda la base (las de producción no están versionadas en git).
+FAQ_FILE="${BACKUP_DIR}/faqs_${TIMESTAMP}.csv"
+if docker exec "$CONTAINER_NAME" psql -U wamvp_user -d whatsapp_mvp -c \
+     "\\copy (SELECT * FROM faq_items ORDER BY priority DESC, id) TO STDOUT WITH CSV HEADER" > "$FAQ_FILE" 2>/dev/null \
+   && [ -s "$FAQ_FILE" ]; then
+    echo "✅ FAQs exportadas: $FAQ_FILE ($(($(wc -l < "$FAQ_FILE") - 1)) filas aprox.)"
+else
+    rm -f "$FAQ_FILE"
+    echo "⚠️  No se pudieron exportar las FAQs a CSV (el backup completo sí quedó)"
+fi
+
 # Limpiar backups antiguos (mantener solo los últimos MAX_BACKUPS)
 cd "$BACKUP_DIR"
 ls -t backup_*.sql.gz 2>/dev/null | tail -n +$((MAX_BACKUPS + 1)) | xargs -r rm -f
+ls -t faqs_*.csv 2>/dev/null | tail -n +$((MAX_BACKUPS + 1)) | xargs -r rm -f
 
 echo "🧹 Limpieza completada. Backups mantenidos: $MAX_BACKUPS"
 echo "📁 Ubicación: $BACKUP_DIR"
