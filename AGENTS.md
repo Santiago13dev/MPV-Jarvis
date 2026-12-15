@@ -387,6 +387,15 @@ docker logs wamvp_whatsapp --tail 20
   interruptor), Datos del restaurante (solo campos que usa el backend: dueño, saludo, reseñas, nombre, avanzadas;
   se quitaron horario laboral y mensaje fuera de horario porque el bot atiende 24/7), Conexión de WhatsApp y Cómo va el bot.
   En el celular el `h1` de cada página se oculta (el título ya está en la barra de arriba).
+- **Marca con el logo (2026-12-15)**: logo original en `frontend/src/Logo/Logo Bendito.jpg`. Derivados en `public/brand/`
+  (`logo.png` 1000 px y `logo-small.png` 480 px con fondo transparente, `wing.png` = ala del logo usada en el saludo de "Hoy"),
+  íconos en `public/icons/` (apple-touch-icon 180, 192, 512, `maskable-512`, favicon) y pantallas de carga de iPhone en
+  `public/splash/` (una por tamaño, enlazadas en `index.html` con `apple-touch-startup-image`). Paleta tomada del logo:
+  azul `#1E88E5` (acción), naranja, rojo, verde `#2BAE4A`, rosado y negro; `--rainbow` = franja de colores de "CHICHARRÓN".
+  Letras incluidas en el build con `@fontsource/fredoka` (títulos) y `@fontsource/inter` (texto): ya no se usa Google Fonts.
+  `shared/install-app.component.ts` explica cómo agregarla al inicio (iPhone: Compartir → Agregar a inicio; Android: botón
+  "Instalar" con `beforeinstallprompt`, que se guarda en `window.__installPrompt` desde `index.html`). Sale en "Hoy" (se
+  puede cerrar) y siempre en Ajustes. `manifest.webmanifest`: `start_url /dashboard`, fondo y tema blancos, accesos a Chats y Reservas.
 - `frontend/src/app/features/whatsapp/whatsapp-status.component.ts` — QR display + "Reiniciar sesión" button
 - `frontend/src/app/features/reservations/reservations.component.ts` — Dashboard de reservas (buscar, crear, confirmar, cancelar, recibos, disponibilidad del día, configuración)
 - `frontend/src/app/core/services/api.service.ts` — `resetWhatsapp()` + todo el API de reservas (`search/create/update/confirm/cancel/rejectReceipt/uploadReceipt/stats/day-availability/configuration`)

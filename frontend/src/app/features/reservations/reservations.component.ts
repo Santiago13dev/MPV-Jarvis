@@ -444,7 +444,7 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
       background: var(--color-bg-card); border: 1px solid var(--color-border); font-family: inherit; color: inherit;
       strong { font-family: var(--font-display); font-size: 28px; color: var(--color-brown); line-height: 1.05; }
       span { font-size: 14px; color: var(--color-text-secondary); }
-      &.alert { background: var(--color-accent-light); border-color: #EBC98A; cursor: pointer; strong { color: #A86A07; } } }
+      &.alert { background: var(--color-accent-light); border-color: #FFD48A; cursor: pointer; strong { color: #B45F06; } } }
     button.tile { cursor: pointer; }
     @media (max-width: 700px) { .tiles { grid-template-columns: repeat(2, 1fr); } .tile strong { font-size: 24px; } }
     .main-tabs { margin-bottom: 16px; }
@@ -462,8 +462,8 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
     .day-people { font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
 
     .res { display: flex; gap: 14px; padding: 14px 16px; margin-bottom: 10px; border-radius: 20px; background: var(--color-bg-card);
-      border: 1px solid var(--color-border); box-shadow: 0 1px 2px rgba(43,27,16,.04);
-      &.vip { border-color: #EBC98A; background: linear-gradient(180deg, #FFF9EE, #fff 70%); }
+      border: 1px solid var(--color-border); box-shadow: 0 1px 2px rgba(16,24,40,.04);
+      &.vip { border-color: #FFD48A; background: linear-gradient(180deg, #FFF8EC, #fff 70%); }
       &.dim { opacity: .62; } }
     .res-time { flex-shrink: 0; width: 84px; font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--color-brown); padding-top: 2px; }
     .res-main { flex: 1; min-width: 0; }
@@ -471,7 +471,7 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
     .res-name { min-width: 0; display: flex; flex-direction: column;
       strong { font-size: 17px; color: var(--color-brown); }
       span { font-size: 14px; color: var(--color-text-secondary); margin-top: 2px; } }
-    .vip-txt { color: #A86A07; }
+    .vip-txt { color: #B45F06; }
     .res-info { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--color-text-muted); }
     .res-notes { margin-top: 8px; font-size: 14px; background: var(--color-bg-input); padding: 8px 12px; border-radius: 10px; }
     .res-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -489,13 +489,13 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
     .avail-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
       .ui-field { flex: 1; min-width: 200px; } }
     .slot { padding: 14px 16px; margin-bottom: 10px; border-radius: 18px; background: var(--color-bg-card); border: 1px solid var(--color-border);
-      &.closed { background: #FBF3F1; } }
+      &.closed { background: #FDF1F0; } }
     .slot-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
     .slot-time { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--color-brown); }
     .bar { height: 12px; border-radius: 6px; background: var(--color-bg-input); overflow: hidden; }
     .fill { height: 100%; border-radius: 6px;
       &.low { background: var(--color-forest); } &.mid { background: var(--color-accent); }
-      &.high { background: var(--color-error); } &.off { background: #C9BBAE; } }
+      &.high { background: var(--color-error); } &.off { background: #CBD5E1; } }
     .slot-bottom { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px;
       font-size: 14px; color: var(--color-text-secondary); }
     .list-card { padding: 6px 18px; }
@@ -505,7 +505,7 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
     .settings .card { margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
     .toggle { display: flex; align-items: center; gap: 12px; font-size: 15px; cursor: pointer;
       input { position: absolute; opacity: 0; width: 0; height: 0; }
-      span { flex-shrink: 0; width: 48px; height: 28px; border-radius: 999px; background: #D9CDBF; position: relative; transition: background .15s;
+      span { flex-shrink: 0; width: 48px; height: 28px; border-radius: 999px; background: #CBD5E1; position: relative; transition: background .15s;
         &::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
           box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; } }
       input:checked + span { background: var(--color-forest); &::after { transform: translateX(20px); } } }
@@ -517,7 +517,7 @@ interface DayGroup { date: string; label: string; people: number; items: Reserva
     .field-label { font-size: 14px; font-weight: 600; color: var(--color-brown); margin-bottom: 6px; }
     .question { font-size: 16px; font-weight: 600; color: var(--color-brown); }
     .warn { display: flex; gap: 8px; align-items: center; margin-top: 12px; padding: 12px; border-radius: 12px;
-      background: var(--color-accent-light); color: #8A5806; font-size: 14px; }
+      background: var(--color-accent-light); color: #9A4F05; font-size: 14px; }
     .receipt-loading { display: flex; justify-content: center; padding: 30px; }
     .receipt { display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
       img { width: 100%; max-height: 55vh; object-fit: contain; border-radius: 14px; background: var(--color-bg-input); } }

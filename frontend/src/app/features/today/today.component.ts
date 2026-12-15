@@ -41,6 +41,8 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
       </section>
 
       <!-- Bot desconectado: lo más urgente de todo -->
+      <app-install-app mode="banner" class="install"></app-install-app>
+
       <a class="notice bad wa" routerLink="/whatsapp" *ngIf="waStatus && waStatus !== 'CONNECTED'">
         <app-icon name="alert" [size]="22"></app-icon>
         <div>
@@ -236,26 +238,33 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
 
     /* Distribución: celular = una columna; computador = agenda | pendientes y reseñas */
     .page { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "hero" "wa" "side" "main" "reviews"; }
+      grid-template-areas: "hero" "install" "wa" "side" "main" "reviews"; }
+    .install { grid-area: install; display: block; } .install:empty { display: none; }
     .hero { grid-area: hero; } .wa { grid-area: wa; } .col-main { grid-area: main; }
     .col-side { grid-area: side; } .col-side.reviews { grid-area: reviews; }
     @media (min-width: 1100px) {
       .page { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); column-gap: 24px;
-        grid-template-areas: "hero hero" "wa wa" "main side" "main reviews"; align-items: start;
+        grid-template-areas: "hero hero" "install install" "wa wa" "main side" "main reviews"; align-items: start;
         /* la agenda es larga: la fila flexible absorbe su altura y las reseñas quedan pegadas a los pendientes */
-        grid-template-rows: auto auto auto 1fr; }
+        grid-template-rows: auto auto auto auto 1fr; }
       .col-side.reviews { margin-top: 4px; }
     }
 
     /* ── Resumen ── */
     .hero {
-      position: relative; overflow: hidden; border-radius: 26px; padding: 24px 24px 20px; color: #fff;
-      background: radial-gradient(120% 140% at 100% 0%, #E9864F 0%, #D9542B 42%, #9F3A19 100%);
-      box-shadow: 0 18px 40px rgba(159, 58, 25, 0.28);
-      &::after { content: ''; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px;
-        border-radius: 50%; background: rgba(255,255,255,.08); }
-      h1 { font-family: var(--font-display); font-size: 30px; line-height: 1.1; margin: 2px 0 8px; }
+      position: relative; overflow: hidden; border-radius: 26px; padding: 24px 24px 26px; color: #fff;
+      background: radial-gradient(120% 140% at 100% 0%, #6FD0FA 0%, #2196F3 40%, #1259B0 100%);
+      box-shadow: 0 18px 40px rgba(21,101,192,.28);
+      /* Ala del logo como sello de la marca */
+      &::before { content: ''; position: absolute; right: -26px; top: -18px; width: 190px; height: 170px;
+        background: url('/brand/wing.png') no-repeat center / contain; opacity: .95; transform: rotate(-8deg);
+        filter: drop-shadow(0 10px 18px rgba(0,0,0,.18)); }
+      /* Franja de colores de "CHICHARRÓN" */
+      &::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--rainbow); }
+      h1 { position: relative; font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1.1; margin: 2px 0 8px; max-width: 70%; }
+      .hero-date, .hero-line { position: relative; }
     }
+    @media (max-width: 600px) { .hero::before { width: 120px; height: 108px; right: -22px; top: -10px; opacity: .9; } .hero h1 { max-width: 78%; } }
     .hero-date { font-size: 14px; opacity: .85; }
     .hero-line { font-size: 16px; line-height: 1.45; max-width: 560px; opacity: .95; }
     .hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; position: relative; z-index: 1;
@@ -267,7 +276,7 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
     .notice { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 18px;
       text-decoration: none !important;
       div { flex: 1; } strong { display: block; font-size: 16px; } p { font-size: 14px; margin-top: 2px; }
-      &.bad { background: #FBE1DD; color: var(--color-error); p { color: var(--color-text-primary); } } }
+      &.bad { background: #FDE4E2; color: var(--color-error); p { color: var(--color-text-primary); } } }
     .btn-pill { border: none; border-radius: 999px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
 
     /* ── Encabezados de sección ── */
@@ -285,7 +294,7 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
       background: var(--color-forest); color: #fff; }
 
     .task { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 22px;
-      padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(43,27,16,.04), 0 10px 26px rgba(43,27,16,.06); }
+      padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 26px rgba(16,24,40,.06); }
     .task-kind { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700;
       text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px;
       &.red { color: var(--color-error); } &.amber { color: var(--color-warning); } }
@@ -303,7 +312,7 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
     .btn-big { width: 100%; margin-top: 14px; min-height: 50px; border-radius: 14px; border: none; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       font-family: inherit; font-size: 16px; font-weight: 700; text-decoration: none !important;
-      &.primary { background: var(--color-primary); color: #fff; box-shadow: 0 8px 18px rgba(217,84,43,.25); }
+      &.primary { background: var(--color-primary); color: #fff; box-shadow: 0 8px 18px rgba(30,136,229,.25); }
       &.green { background: var(--color-forest); color: #fff; }
       &.red { background: var(--color-error); color: #fff; }
       &.ghost { background: var(--color-bg-input); color: var(--color-text-primary); }
@@ -320,8 +329,8 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
     .hour-line { flex: 1; height: 1px; background: var(--color-border); }
     .hour-people { font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
     .res { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 20px; padding: 14px 16px;
-      margin-bottom: 10px; box-shadow: 0 1px 2px rgba(43,27,16,.04);
-      &.vip { border-color: #EBC98A; background: linear-gradient(180deg, #FFF9EE, #fff 70%); } }
+      margin-bottom: 10px; box-shadow: 0 1px 2px rgba(16,24,40,.04);
+      &.vip { border-color: #FFD48A; background: linear-gradient(180deg, #FFF8EC, #fff 70%); } }
     .res-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
     .res-name { min-width: 0; display: flex; flex-direction: column;
       strong { font-size: 17px; color: var(--color-brown); }
@@ -330,16 +339,16 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
       font-size: 13px; font-weight: 700; white-space: nowrap;
       i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
       &.ok { background: var(--color-forest-light); color: var(--color-forest); }
-      &.wait { background: var(--color-accent-light); color: #A86A07; }
-      &.pay { background: #E1ECF6; color: var(--color-info); } }
+      &.wait { background: var(--color-accent-light); color: #B45F06; }
+      &.pay { background: #E3F2FD; color: var(--color-info); } }
     .res-tags { margin-top: 8px; }
-    .tag-vip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: #A86A07; }
+    .tag-vip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: #B45F06; }
     .res-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     .btn-small { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 12px;
       border: 1px solid var(--color-border); background: var(--color-bg-card); color: var(--color-forest);
       font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none !important;
       &.green { background: var(--color-forest); border-color: var(--color-forest); color: #fff; }
-      &.blue { background: #E1ECF6; border-color: #C9DCEE; color: var(--color-info); }
+      &.blue { background: #E3F2FD; border-color: #BBDEFB; color: var(--color-info); }
       &:disabled { opacity: .5; } }
     .res-num { margin-left: auto; font-size: 13px; color: var(--color-text-muted); }
 
@@ -356,7 +365,7 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
     .review-top { display: flex; justify-content: space-between; gap: 8px; strong { color: var(--color-brown); } }
 
     /* ── Hojas ── */
-    .sheet-bg { position: fixed; inset: 0; z-index: 1000; background: rgba(43,27,16,.55);
+    .sheet-bg { position: fixed; inset: 0; z-index: 1000; background: rgba(16,24,40,.55);
       display: flex; align-items: flex-end; justify-content: center; animation: fade .15s ease; }
     .sheet { width: 100%; max-width: 520px; max-height: 92vh; overflow: auto; background: var(--color-bg-card);
       border-radius: 26px 26px 0 0; padding: 10px 20px calc(20px + var(--safe-bottom));
@@ -373,7 +382,7 @@ type SheetKind = 'receipt' | 'reject' | 'markPaid' | null;
     .reasons { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 10px; }
     .reason { text-align: left; padding: 14px; border-radius: 14px; border: 1.5px solid var(--color-border);
       background: var(--color-bg-card); font-family: inherit; font-size: 15px; cursor: pointer; color: var(--color-text-primary);
-      &.on { border-color: var(--color-error); background: #FDF0EE; color: var(--color-error); font-weight: 600; } }
+      &.on { border-color: var(--color-error); background: #FDECEA; color: var(--color-error); font-weight: 600; } }
     .note { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--color-border);
       font-family: inherit; font-size: 15px; resize: none; background: var(--color-bg-card); }
     @keyframes fade { from { opacity: 0; } to { opacity: 1; } }

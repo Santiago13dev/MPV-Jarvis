@@ -1,14 +1,24 @@
 {
-  "name": "Bendito Chicharrón — Panel",
+  "id": "/",
+  "name": "El Bendito Chicharrón",
   "short_name": "Bendito",
-  "description": "Panel de WhatsApp de La Montaña del Bendito Chicharrón",
+  "description": "Panel del restaurante: chats de WhatsApp, reservas y pagos.",
   "lang": "es-CO",
-  "start_url": "/",
+  "dir": "ltr",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
-  "background_color": "#FBF7F1",
-  "theme_color": "#D9542B",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "categories": [
+    "business",
+    "food"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -23,10 +33,34 @@
       "purpose": "any"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "icons/maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Chats",
+      "short_name": "Chats",
+      "url": "/conversations",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Reservas",
+      "short_name": "Reservas",
+      "url": "/reservations",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

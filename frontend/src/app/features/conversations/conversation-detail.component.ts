@@ -99,7 +99,7 @@ import { Message, Conversation } from '../../core/models/models';
     .chat { display: flex; flex-direction: column; max-width: 920px; margin: 0 auto;
       height: calc(100dvh - var(--topbar-height) - var(--content-padding) * 2);
       background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 24px; overflow: hidden;
-      box-shadow: 0 1px 2px rgba(43,27,16,.04), 0 10px 30px rgba(43,27,16,.06); }
+      box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 30px rgba(16,24,40,.06); }
     @media (max-width: 767px) {
       .chat { margin: calc(var(--content-padding) * -1); border-radius: 0; border: none; box-shadow: none;
         height: calc(100dvh - var(--topbar-height) - var(--bottom-nav-height) - var(--safe-bottom)); }
@@ -111,11 +111,11 @@ import { Message, Conversation } from '../../core/models/models';
       strong { font-size: 17px; color: var(--color-brown); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       span { font-size: 13px; color: var(--color-text-secondary); } }
     .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: none; background: transparent; color: var(--color-text-muted);
-      cursor: pointer; display: grid; place-items: center; &:hover { background: #FBE1DD; color: var(--color-error); } }
+      cursor: pointer; display: grid; place-items: center; &:hover { background: #FDE4E2; color: var(--color-error); } }
 
     .mode { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--color-forest-light);
       border-bottom: 1px solid var(--color-border); flex-shrink: 0;
-      &.human { background: #FFF1E9; } }
+      &.human { background: #FFF3E6; } }
     .mode-icon { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
       background: var(--color-forest); color: #fff; }
     .mode.human .mode-icon { background: var(--color-primary); }
@@ -125,16 +125,16 @@ import { Message, Conversation } from '../../core/models/models';
     @media (max-width: 480px) { .mode { flex-wrap: wrap; } .mode .ui-btn { width: 100%; } }
 
     .messages { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px; display: flex;
-      flex-direction: column; gap: 6px; background: #F6EFE6; }
+      flex-direction: column; gap: 6px; background: #EEF3F8; }
     .loading { display: flex; justify-content: center; padding: 24px; }
     .day { display: flex; justify-content: center; margin: 10px 0 4px;
       span { background: rgba(255,255,255,.85); color: var(--color-text-secondary); font-size: 13px; font-weight: 600;
         padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(0,0,0,.05); } }
     .msg { display: flex; &.out { justify-content: flex-end; } }
     .bubble { max-width: 72%; padding: 8px 12px 6px; border-radius: 4px 16px 16px 16px; background: #fff;
-      box-shadow: 0 1px 1px rgba(43,27,16,.08);
+      box-shadow: 0 1px 1px rgba(16,24,40,.08);
       p { font-size: 16px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; color: var(--color-text-primary); }
-      &.bot { background: #FFF6EC; border-radius: 16px 4px 16px 16px; }
+      &.bot { background: #EAF4FE; border-radius: 16px 4px 16px 16px; }
       &.me { background: #DDF1E1; border-radius: 16px 4px 16px 16px; } }
     @media (max-width: 600px) { .bubble { max-width: 86%; } }
     .author { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--color-primary-dark); margin-bottom: 2px; }
@@ -149,7 +149,7 @@ import { Message, Conversation } from '../../core/models/models';
         line-height: 1.4; outline: none; color: var(--color-text-primary);
         &:focus { border-color: var(--color-primary); background: #fff; } } }
     .send { width: 50px; height: 50px; border-radius: 50%; border: none; flex-shrink: 0; cursor: pointer; display: grid; place-items: center;
-      background: var(--color-primary); color: #fff; box-shadow: 0 6px 14px rgba(217,84,43,.3);
+      background: var(--color-primary); color: #fff; box-shadow: 0 6px 14px rgba(30,136,229,.3);
       &:disabled { opacity: .4; box-shadow: none; cursor: default; } }
     .spinner.white { border-color: rgba(255,255,255,.4); border-top-color: #fff; }
   `]

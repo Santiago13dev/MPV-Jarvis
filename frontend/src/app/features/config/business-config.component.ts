@@ -102,11 +102,11 @@ import { BusinessConfig } from '../../core/models/models';
     .sec-icon { width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0; display: grid; place-items: center;
       background: var(--color-primary-light); color: var(--color-primary-dark); }
     .facts { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: 14px; line-height: 1.45; }
-    .warn { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: #8A5806; }
-    .preview { background: #F6EFE6; border-radius: 16px; padding: 12px; }
+    .warn { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: #9A4F05; }
+    .preview { background: #EEF3F8; border-radius: 16px; padding: 12px; }
     .preview-label { display: block; font-size: 12px; font-weight: 700; color: var(--color-text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
-    .bubble { background: #FFF6EC; border-radius: 16px 4px 16px 16px; padding: 10px 12px; margin-left: 12%; white-space: pre-wrap;
-      font-size: 15px; line-height: 1.45; box-shadow: 0 1px 1px rgba(43,27,16,.08); }
+    .bubble { background: #EAF4FE; border-radius: 16px 4px 16px 16px; padding: 10px 12px; margin-left: 12%; white-space: pre-wrap;
+      font-size: 15px; line-height: 1.45; box-shadow: 0 1px 1px rgba(16,24,40,.08); }
     .how { font-size: 14px; color: var(--color-text-secondary);
       summary { cursor: pointer; font-weight: 600; color: var(--color-primary-dark); }
       ol { padding-left: 20px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; } }
@@ -117,7 +117,7 @@ import { BusinessConfig } from '../../core/models/models';
       strong { display: block; color: var(--color-brown); } span { font-size: 14px; color: var(--color-text-secondary); line-height: 1.45; } }
     .toggle { flex-shrink: 0;
       input { position: absolute; opacity: 0; width: 0; height: 0; }
-      > span { display: block; width: 48px; height: 28px; border-radius: 999px; background: #D9CDBF; position: relative; transition: background .15s;
+      > span { display: block; width: 48px; height: 28px; border-radius: 999px; background: #CBD5E1; position: relative; transition: background .15s;
         &::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
           box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; } }
       input:checked + span { background: var(--color-forest); &::after { transform: translateX(20px); } } }

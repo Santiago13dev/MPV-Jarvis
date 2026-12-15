@@ -16,13 +16,11 @@ const SETTINGS_ROUTES = ['/ajustes', '/whatsapp', '/faqs', '/config', '/metricas
   template: `
     <!-- Computador -->
     <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark">B</span>
-        <span class="brand-text">
-          <span class="brand-name">Bendito Chicharrón</span>
-          <span class="brand-sub">Panel del restaurante</span>
-        </span>
-      </div>
+      <a class="brand" routerLink="/dashboard" aria-label="El Bendito Chicharrón — inicio">
+        <img src="brand/logo-small.png" alt="El Bendito Chicharrón" width="480" height="245">
+        <span class="brand-sub">Panel del restaurante</span>
+        <span class="rainbow"></span>
+      </a>
 
       <nav class="nav">
         <a *ngFor="let item of items" [routerLink]="item.link" class="nav-item"
@@ -65,16 +63,11 @@ const SETTINGS_ROUTES = ['/ajustes', '/whatsapp', '/faqs', '/config', '/metricas
     }
     @media (max-width: 767px) { .sidebar { display: none; } }
 
-    .brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 22px; }
-    .brand-mark {
-      width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0; display: grid; place-items: center;
-      background: linear-gradient(140deg, #E46A3B, #B5431F); color: #fff;
-      font-family: var(--font-display); font-size: 24px; font-weight: 700;
-      box-shadow: 0 6px 16px rgba(181, 67, 31, 0.3);
-    }
-    .brand-text { display: flex; flex-direction: column; min-width: 0; }
-    .brand-name { font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--color-brown); line-height: 1.15; }
-    .brand-sub { font-size: 12px; color: var(--color-text-muted); }
+    .brand { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 6px 18px; margin-bottom: 14px;
+      position: relative; text-decoration: none !important;
+      img { width: 100%; max-width: 200px; height: auto; filter: drop-shadow(0 6px 10px rgba(16,24,40,.10)); } }
+    .brand-sub { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); }
+    .rainbow { position: absolute; left: 18px; right: 18px; bottom: 0; height: 4px; border-radius: 4px; background: var(--rainbow); }
 
     .nav { flex: 1; display: flex; flex-direction: column; gap: 4px; }
     .nav-item {
@@ -118,7 +111,7 @@ const SETTINGS_ROUTES = ['/ajustes', '/whatsapp', '/faqs', '/config', '/metricas
         padding: 6px 8px var(--safe-bottom);
         background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px);
         border-top: 1px solid var(--color-border);
-        box-shadow: 0 -6px 20px rgba(43, 27, 16, 0.06);
+        box-shadow: 0 -6px 20px rgba(16,24,40, 0.06);
       }
       .mnav-item {
         flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
