@@ -43,6 +43,14 @@ public class BusinessConfigController {
         if (req.getAiModel()           != null) config.setAiModel(req.getAiModel());
         if (req.getMaxAiTokens()       != null) config.setMaxAiTokens(req.getMaxAiTokens());
         if (req.getAdminPhone()         != null) config.setAdminPhone(req.getAdminPhone());
+        if (req.getGoogleReviewUrl()    != null) {
+            String url = req.getGoogleReviewUrl().trim();
+            if (!url.isEmpty() && !url.startsWith("https://")) {
+                throw new com.whatsappmvp.domain.exception.BusinessException(
+                        "El enlace de reseñas de Google debe empezar por https://");
+            }
+            config.setGoogleReviewUrl(url.isEmpty() ? null : url);
+        }
         return ResponseEntity.ok(ApiResponse.ok(configRepository.save(config)));
     }
 

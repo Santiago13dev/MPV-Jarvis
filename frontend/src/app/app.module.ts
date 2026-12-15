@@ -22,6 +22,9 @@ import { ConversationDetailComponent } from './features/conversations/conversati
 import { FaqsComponent } from './features/faqs/faqs.component';
 import { BusinessConfigComponent } from './features/config/business-config.component';
 import { ReservationsComponent } from './features/reservations/reservations.component';
+import { TodayComponent } from './features/today/today.component';
+import { IconComponent } from './shared/icon.component';
+import { SettingsHubComponent } from './features/settings/settings-hub.component';
 
 @NgModule({
   declarations: [
@@ -37,6 +40,9 @@ import { ReservationsComponent } from './features/reservations/reservations.comp
     FaqsComponent,
     BusinessConfigComponent,
     ReservationsComponent,
+    TodayComponent,
+    IconComponent,
+    SettingsHubComponent,
   ],
   imports: [
     BrowserModule,

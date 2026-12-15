@@ -5,269 +5,153 @@ import { ApiService } from '../../core/services/api.service';
 import { WebSocketService } from '../../core/services/websocket.service';
 import { Message, Conversation } from '../../core/models/models';
 
+/**
+ * Un chat, como en WhatsApp. Arriba dice en palabras quién está respondiendo (el bot o tú)
+ * con un solo botón para cambiarlo. Al escribir, el bot se pausa solo en este chat.
+ */
 @Component({
   selector: 'app-conversation-detail',
   template: `
-    <div class="detail-wrapper">
-
-      <!-- Header -->
-      <div class="detail-header">
-        <button class="btn btn-ghost btn-sm" (click)="goBack()">← Volver</button>
-        <div class="header-contact" *ngIf="conversation">
-          <div class="contact-avatar">{{ getInitial() }}</div>
-          <div class="contact-info">
-            <strong>{{ conversation.contact.displayName || conversation.contact.phone }}</strong>
-            <span class="text-sm text-muted">{{ conversation.contact.phone }}</span>
-          </div>
+    <div class="chat">
+      <!-- Encabezado -->
+      <header class="head">
+        <span class="ui-avatar" [class.green]="conversation?.status === 'AUTO'">{{ initial() }}</span>
+        <div class="who">
+          <strong>{{ name() }}</strong>
+          <span>{{ phoneLabel() }}</span>
         </div>
-        <div class="header-actions" *ngIf="conversation">
-          <span class="badge"
-            [class.badge-success]="conversation.status === 'AUTO'"
-            [class.badge-warning]="conversation.status === 'HUMAN_TAKEOVER'"
-            [class.badge-muted]="conversation.status === 'CLOSED'">
-            {{ conversation.status }}
-          </span>
-          <button
-            class="btn btn-secondary btn-sm"
-            (click)="takeover()"
-            *ngIf="conversation.status === 'AUTO'"
-            title="Tomar control manualmente">
-            👤 Tomar control
-          </button>
-          <button
-            class="btn btn-secondary btn-sm"
-            (click)="release()"
-            *ngIf="conversation.status === 'HUMAN_TAKEOVER'"
-            title="Devolver al bot">
-            🤖 Devolver al bot
-          </button>
-          <button
-            class="btn btn-danger btn-sm"
-            (click)="deleteConversation()"
-            title="Eliminar conversación">
-            🗑
-          </button>
+        <a *ngIf="waLink() as link" class="ui-btn line small hide-sm" [href]="link" target="_blank" rel="noopener">
+          <app-icon name="whatsapp" [size]="18"></app-icon> Abrir en WhatsApp
+        </a>
+        <button class="icon-btn" (click)="sheet = 'delete'" title="Borrar chat" aria-label="Borrar chat">
+          <app-icon name="trash" [size]="20"></app-icon>
+        </button>
+      </header>
+
+      <!-- Quién responde -->
+      <div class="mode" *ngIf="conversation" [class.human]="isHuman">
+        <span class="mode-icon"><app-icon [name]="isHuman ? 'user' : 'bot'" [size]="20"></app-icon></span>
+        <div class="mode-text">
+          <strong>{{ isHuman ? 'Estás atendiendo tú' : 'El bot está respondiendo' }}
+            <ng-container *ngIf="isHuman && conversation.handoffNumber"> · Chat #{{ conversation.handoffNumber }}</ng-container></strong>
+          <span>{{ isHuman ? 'El bot está en pausa en este chat.' : 'Si escribes aquí, el bot se pausa en este chat.' }}</span>
         </div>
-      </div>
-
-      <!-- Messages area -->
-      <div class="messages-area" #messagesContainer>
-        <div class="loading-messages" *ngIf="loadingMessages">
-          <div class="spinner"></div>
-        </div>
-
-        <div *ngFor="let msg of messages; trackBy: trackById">
-          <!-- Separador de fecha -->
-          <div class="date-separator" *ngIf="shouldShowDate(msg, messages)">
-            {{ msg.sentAt | date:'EEEE, d MMMM':'':'es' }}
-          </div>
-
-          <!-- Burbuja de mensaje -->
-          <div class="message-row" [class.outbound]="msg.direction === 'OUTBOUND'">
-            <div class="bubble" [class.bubble-out]="msg.direction === 'OUTBOUND'">
-              <p class="bubble-text">{{ msg.content || '📎 Archivo adjunto' }}</p>
-              <div class="bubble-footer">
-                <span class="bubble-time">{{ msg.sentAt | date:'HH:mm' }}</span>
-                <span class="processed-badge" *ngIf="msg.processedBy && msg.direction === 'OUTBOUND'"
-                  [class]="getProcessedClass(msg.processedBy)">
-                  {{ getProcessedLabel(msg.processedBy) }}
-                </span>
-                <span class="ai-tokens text-xs text-muted" *ngIf="msg.aiTokensUsed && msg.aiTokensUsed > 0">
-                  {{ msg.aiTokensUsed }} tokens
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="empty-state" *ngIf="!loadingMessages && messages.length === 0">
-          <div class="empty-icon">💬</div>
-          <p>Sin mensajes aún</p>
-        </div>
-
-        <!-- Scroll anchor -->
-        <div #scrollAnchor></div>
-      </div>
-
-      <!-- Reply bar -->
-      <div class="reply-bar">
-        <div class="reply-input-wrapper">
-          <textarea
-            class="form-control reply-input"
-            [(ngModel)]="replyText"
-            placeholder="Escribe un mensaje..."
-            (keydown)="onKeydown($event)"
-            rows="1"
-            [disabled]="sending">
-          </textarea>
-        </div>
-        <button
-          class="btn btn-primary send-btn"
-          (click)="send()"
-          [disabled]="!replyText.trim() || sending">
-          <span *ngIf="sending" class="spinner" style="width:16px;height:16px;border-width:2px"></span>
-          <span *ngIf="!sending">↑</span>
+        <button *ngIf="isHuman" class="ui-btn small green" (click)="release()" [disabled]="busy">
+          <app-icon name="bot" [size]="18"></app-icon> Devolver al bot
+        </button>
+        <button *ngIf="!isHuman" class="ui-btn small line" (click)="takeover()" [disabled]="busy">
+          <app-icon name="user" [size]="18"></app-icon> Atender yo
         </button>
       </div>
 
+      <!-- Mensajes -->
+      <div class="messages" #messagesContainer>
+        <div class="loading" *ngIf="loadingMessages"><div class="spinner"></div></div>
+
+        <ng-container *ngFor="let msg of messages; let i = index; trackBy: trackById">
+          <div class="day" *ngIf="showDate(i)"><span>{{ dayLabel(msg.sentAt) }}</span></div>
+          <div class="msg" [class.out]="msg.direction === 'OUTBOUND'">
+            <div class="bubble" [class.bot]="isBotMsg(msg)" [class.me]="msg.processedBy === 'HUMAN' && msg.direction === 'OUTBOUND'">
+              <span class="author" *ngIf="msg.direction === 'OUTBOUND'">
+                <app-icon [name]="msg.processedBy === 'HUMAN' ? 'user' : 'bot'" [size]="13"></app-icon>
+                {{ msg.processedBy === 'HUMAN' ? 'Tú' : 'Bot' }}
+              </span>
+              <p>{{ text(msg) }}</p>
+              <span class="time">{{ time(msg.sentAt) }}<span class="failed" *ngIf="msg.status === 'FAILED'"> · No se envió</span></span>
+            </div>
+          </div>
+        </ng-container>
+
+        <div class="ui-empty" *ngIf="!loadingMessages && messages.length === 0">
+          <app-icon name="chat" [size]="30"></app-icon>
+          <strong>Sin mensajes todavía</strong>
+        </div>
+        <div #scrollAnchor></div>
+      </div>
+
+      <!-- Escribir -->
+      <div class="composer">
+        <textarea #box [(ngModel)]="replyText" (input)="grow(box)" (keydown)="onKeydown($event)" rows="1"
+                  [disabled]="sending" placeholder="Escribe tu respuesta…"></textarea>
+        <button class="send" (click)="send()" [disabled]="!replyText.trim() || sending" aria-label="Enviar">
+          <span *ngIf="sending" class="spinner white"></span>
+          <app-icon *ngIf="!sending" name="send" [size]="22"></app-icon>
+        </button>
+      </div>
     </div>
+
+    <!-- Confirmar borrado -->
+    <div class="ui-sheet-bg" *ngIf="sheet === 'delete'" (click)="sheet = null">
+      <div class="ui-sheet" (click)="$event.stopPropagation()">
+        <span class="ui-sheet-handle"></span>
+        <h3>¿Borrar este chat?</h3>
+        <p class="ui-sheet-sub">Desaparece de la lista del panel. Al cliente no le llega nada y si vuelve a escribir, el chat aparece de nuevo.</p>
+        <div class="ui-sheet-actions">
+          <button class="ui-btn soft" (click)="sheet = null">No, dejarlo</button>
+          <button class="ui-btn red" (click)="deleteConversation()">Sí, borrar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui-toast" *ngIf="toast" [class.error]="toastError">{{ toast }}</div>
   `,
   styles: [`
-    .detail-wrapper {
-      display: flex;
-      flex-direction: column;
+    .chat { display: flex; flex-direction: column; max-width: 920px; margin: 0 auto;
       height: calc(100dvh - var(--topbar-height) - var(--content-padding) * 2);
-      background: var(--color-bg-card);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-    }
-
-    /* En móvil el chat se despliega a pantalla completa (estilo WhatsApp),
-       sumando el espacio de la bottom-nav que reserva .content */
+      background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 24px; overflow: hidden;
+      box-shadow: 0 1px 2px rgba(43,27,16,.04), 0 10px 30px rgba(43,27,16,.06); }
     @media (max-width: 767px) {
-      .detail-wrapper {
-        height: calc(100dvh - var(--topbar-height) - var(--content-padding) * 2 - var(--bottom-nav-height) - var(--safe-bottom) - var(--spacing-md));
-        border-radius: var(--radius-md);
-        margin: calc(var(--content-padding) * -1);
-        width: calc(100% + var(--content-padding) * 2);
-        border-left: none;
-        border-right: none;
-      }
+      .chat { margin: calc(var(--content-padding) * -1); border-radius: 0; border: none; box-shadow: none;
+        height: calc(100dvh - var(--topbar-height) - var(--bottom-nav-height) - var(--safe-bottom)); }
+      .hide-sm { display: none !important; }
     }
 
-    /* Header */
-    .detail-header {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-md);
-      padding: var(--spacing-md) var(--spacing-lg);
-      border-bottom: 1px solid var(--color-border);
-      background: var(--color-bg-surface);
-      flex-shrink: 0;
-    }
+    .head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
+    .who { flex: 1; min-width: 0; display: flex; flex-direction: column;
+      strong { font-size: 17px; color: var(--color-brown); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      span { font-size: 13px; color: var(--color-text-secondary); } }
+    .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: none; background: transparent; color: var(--color-text-muted);
+      cursor: pointer; display: grid; place-items: center; &:hover { background: #FBE1DD; color: var(--color-error); } }
 
-    @media (max-width: 767px) {
-      .detail-header { padding: var(--spacing-sm) var(--spacing-md); gap: var(--spacing-sm); flex-wrap: wrap; }
-      .header-actions { flex-wrap: wrap; }
-      .header-actions .btn { font-size: var(--font-size-xs); padding: 6px 10px; }
-      .contact-info strong { font-size: var(--font-size-sm); }
-    }
-    .header-contact {
-      display: flex; align-items: center; gap: var(--spacing-sm); flex: 1;
-    }
-    .contact-avatar {
-      width: 38px; height: 38px; border-radius: 50%;
-      background: rgba(37,211,102,0.15); color: var(--color-primary);
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 700; flex-shrink: 0;
-    }
-    .contact-info { display: flex; flex-direction: column; }
-    .header-actions { display: flex; align-items: center; gap: var(--spacing-sm); }
+    .mode { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--color-forest-light);
+      border-bottom: 1px solid var(--color-border); flex-shrink: 0;
+      &.human { background: #FFF1E9; } }
+    .mode-icon { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+      background: var(--color-forest); color: #fff; }
+    .mode.human .mode-icon { background: var(--color-primary); }
+    .mode-text { flex: 1; min-width: 0; display: flex; flex-direction: column;
+      strong { font-size: 15px; color: var(--color-brown); }
+      span { font-size: 13px; color: var(--color-text-secondary); } }
+    @media (max-width: 480px) { .mode { flex-wrap: wrap; } .mode .ui-btn { width: 100%; } }
 
-    /* Messages */
-    .messages-area {
-      flex: 1;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: var(--spacing-md) var(--spacing-lg);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
+    .messages { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px; display: flex;
+      flex-direction: column; gap: 6px; background: #F6EFE6; }
+    .loading { display: flex; justify-content: center; padding: 24px; }
+    .day { display: flex; justify-content: center; margin: 10px 0 4px;
+      span { background: rgba(255,255,255,.85); color: var(--color-text-secondary); font-size: 13px; font-weight: 600;
+        padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(0,0,0,.05); } }
+    .msg { display: flex; &.out { justify-content: flex-end; } }
+    .bubble { max-width: 72%; padding: 8px 12px 6px; border-radius: 4px 16px 16px 16px; background: #fff;
+      box-shadow: 0 1px 1px rgba(43,27,16,.08);
+      p { font-size: 16px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; color: var(--color-text-primary); }
+      &.bot { background: #FFF6EC; border-radius: 16px 4px 16px 16px; }
+      &.me { background: #DDF1E1; border-radius: 16px 4px 16px 16px; } }
+    @media (max-width: 600px) { .bubble { max-width: 86%; } }
+    .author { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--color-primary-dark); margin-bottom: 2px; }
+    .bubble.me .author { color: var(--color-forest); }
+    .time { display: block; text-align: right; font-size: 12px; color: var(--color-text-muted); margin-top: 2px; }
+    .failed { color: var(--color-error); font-weight: 700; }
 
-    @media (max-width: 767px) {
-      .messages-area { padding: var(--spacing-sm) var(--spacing-md); }
-    }
-    .loading-messages { display: flex; justify-content: center; padding: var(--spacing-lg); }
-
-    .date-separator {
-      text-align: center;
-      font-size: var(--font-size-xs);
-      color: var(--color-text-muted);
-      padding: var(--spacing-sm) 0;
-      text-transform: capitalize;
-    }
-
-    .message-row {
-      display: flex;
-      justify-content: flex-start;
-      margin: 2px 0;
-      &.outbound { justify-content: flex-end; }
-    }
-
-    .bubble {
-      max-width: 68%;
-      padding: 10px 14px;
-      border-radius: 16px 16px 16px 4px;
-      background: var(--color-bg-input);
-      border: 1px solid var(--color-border);
-
-      &.bubble-out {
-        border-radius: 16px 16px 4px 16px;
-        background: rgba(37,211,102,0.12);
-        border-color: rgba(37,211,102,0.25);
-      }
-    }
-
-    @media (max-width: 767px) {
-      .bubble { max-width: 84%; }
-    }
-    .bubble-text {
-      font-size: var(--font-size-md);
-      line-height: 1.5;
-      word-break: break-word;
-      white-space: pre-wrap;
-    }
-    .bubble-footer {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 5px;
-    }
-    .bubble-time { font-size: var(--font-size-xs); color: var(--color-text-muted); }
-
-    .processed-badge {
-      font-size: 10px;
-      padding: 1px 6px;
-      border-radius: var(--radius-full);
-      font-weight: 600;
-      text-transform: uppercase;
-      &.pb-keyword { background: rgba(59,130,246,0.15); color: var(--color-info); }
-      &.pb-faq     { background: rgba(37,211,102,0.15); color: var(--color-success); }
-      &.pb-ai      { background: rgba(245,158,11,0.15); color: var(--color-warning); }
-      &.pb-human   { background: rgba(239,68,68,0.15);  color: var(--color-error); }
-      &.pb-system  { background: var(--color-bg-hover); color: var(--color-text-muted); }
-    }
-
-    /* Reply bar */
-    .reply-bar {
-      display: flex;
-      align-items: flex-end;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-md) var(--spacing-lg);
-      border-top: 1px solid var(--color-border);
-      background: var(--color-bg-surface);
-      flex-shrink: 0;
-    }
-
-    @media (max-width: 767px) {
-      .reply-bar { padding: var(--spacing-sm) var(--spacing-md); padding-bottom: calc(var(--spacing-sm) + var(--safe-bottom)); }
-    }
-    .reply-input-wrapper { flex: 1; }
-    .reply-input {
-      resize: none;
-      max-height: 120px;
-      overflow-y: auto;
-      line-height: 1.5;
-    }
-    .send-btn {
-      width: 44px; height: 44px; padding: 0;
-      border-radius: var(--radius-md);
-      justify-content: center;
-      font-size: 18px;
-      flex-shrink: 0;
-    }
+    .composer { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--color-border);
+      background: var(--color-bg-card); flex-shrink: 0;
+      textarea { flex: 1; min-height: 50px; max-height: 140px; resize: none; padding: 13px 16px; border-radius: 25px;
+        border: 1.5px solid var(--color-border); background: var(--color-bg-input); font-family: inherit; font-size: 16px;
+        line-height: 1.4; outline: none; color: var(--color-text-primary);
+        &:focus { border-color: var(--color-primary); background: #fff; } } }
+    .send { width: 50px; height: 50px; border-radius: 50%; border: none; flex-shrink: 0; cursor: pointer; display: grid; place-items: center;
+      background: var(--color-primary); color: #fff; box-shadow: 0 6px 14px rgba(217,84,43,.3);
+      &:disabled { opacity: .4; box-shadow: none; cursor: default; } }
+    .spinner.white { border-color: rgba(255,255,255,.4); border-top-color: #fff; }
   `]
 })
 export class ConversationDetailComponent implements OnInit, OnDestroy, AfterViewChecked {
@@ -279,124 +163,184 @@ export class ConversationDetailComponent implements OnInit, OnDestroy, AfterView
   replyText = '';
   loadingMessages = true;
   sending = false;
+  busy = false;
+  sheet: 'delete' | null = null;
+  toast = '';
+  toastError = false;
+  private toastTimer: any;
   private subs = new Subscription();
   private shouldScrollToBottom = false;
 
-  constructor(
-    private route: ActivatedRoute,
-    private router: Router,
-    private api: ApiService,
-    private ws: WebSocketService
-  ) {}
+  constructor(private route: ActivatedRoute, private router: Router,
+              private api: ApiService, private ws: WebSocketService) {}
 
   ngOnInit(): void {
     this.conversationId = this.route.snapshot.paramMap.get('id')!;
+    this.loadConversation();
     this.loadMessages();
+    this.subs.add(this.ws.onNewMessage().subscribe(ev => {
+      if (ev.conversationId === this.conversationId) this.loadMessages();
+    }));
+    this.subs.add(this.ws.onConversationUpdate().subscribe((ev: any) => {
+      if (ev?.conversationId === this.conversationId) this.loadConversation();
+    }));
+  }
 
-    // Escuchar nuevos mensajes en tiempo real
-    this.subs.add(
-      this.ws.onNewMessage().subscribe(ev => {
-        if (ev.conversationId === this.conversationId) {
-          this.loadMessages();
-        }
-      })
-    );
+  ngOnDestroy(): void { this.subs.unsubscribe(); clearTimeout(this.toastTimer); }
+
+  get isHuman(): boolean { return this.conversation?.status === 'HUMAN_TAKEOVER'; }
+
+  loadConversation(): void {
+    this.api.getConversation(this.conversationId).subscribe({
+      next: r => this.conversation = r.data,
+      error: () => {}
+    });
   }
 
   loadMessages(): void {
-    this.api.getMessages(this.conversationId).subscribe(r => {
-      this.messages = r.data?.content || [];
-      this.loadingMessages = false;
-      this.shouldScrollToBottom = true;
+    this.api.getMessages(this.conversationId).subscribe({
+      next: r => {
+        this.messages = r.data?.content || [];
+        this.loadingMessages = false;
+        this.shouldScrollToBottom = true;
+      },
+      error: () => this.loadingMessages = false
     });
   }
 
   ngAfterViewChecked(): void {
     if (this.shouldScrollToBottom) {
-      this.scrollToBottom();
       this.shouldScrollToBottom = false;
+      try { this.scrollAnchor?.nativeElement?.scrollIntoView({ block: 'end' }); } catch (_) {}
     }
   }
 
-  scrollToBottom(): void {
-    try {
-      this.scrollAnchor?.nativeElement?.scrollIntoView({ behavior: 'smooth' });
-    } catch (_) {}
-  }
-
   onKeydown(event: KeyboardEvent): void {
-    // Enter sin Shift = enviar
-    if (event.key === 'Enter' && !event.shiftKey) {
+    // En computador: Enter envía y Shift+Enter hace salto de línea. En el celular el botón de enviar.
+    if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(min-width: 768px)').matches) {
       event.preventDefault();
       this.send();
     }
   }
 
+  grow(el: HTMLTextAreaElement): void {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  }
+
   send(): void {
     const text = this.replyText.trim();
     if (!text || this.sending) return;
-
     this.sending = true;
-    this.api.sendMessage(this.conversationId, text).subscribe({
-      next: () => {
-        this.replyText = '';
-        this.sending = false;
-        this.loadMessages();
-      },
-      error: () => { this.sending = false; }
+    const doSend = () => this.api.sendMessage(this.conversationId, text).subscribe({
+      next: () => { this.replyText = ''; this.sending = false; this.loadMessages(); },
+      error: () => { this.sending = false; this.show('No se pudo enviar. Revisa que WhatsApp esté conectado.', true); }
     });
+    // Si el bot estaba respondiendo, lo pausamos para que no conteste encima del dueño.
+    if (!this.isHuman) {
+      this.api.takeover(this.conversationId).subscribe({
+        next: () => { if (this.conversation) this.conversation.status = 'HUMAN_TAKEOVER'; doSend(); },
+        error: () => doSend()
+      });
+    } else {
+      doSend();
+    }
   }
 
   takeover(): void {
-    this.api.takeover(this.conversationId).subscribe(() => {
-      if (this.conversation) this.conversation.status = 'HUMAN_TAKEOVER';
+    this.busy = true;
+    this.api.takeover(this.conversationId).subscribe({
+      next: () => { this.busy = false; if (this.conversation) this.conversation.status = 'HUMAN_TAKEOVER'; this.show('Listo, ahora respondes tú. El bot está en pausa.'); },
+      error: () => { this.busy = false; this.show('No se pudo cambiar. Intenta de nuevo.', true); }
     });
   }
 
   release(): void {
-    this.api.releaseConversation(this.conversationId).subscribe(() => {
-      if (this.conversation) this.conversation.status = 'AUTO';
+    this.busy = true;
+    this.api.releaseConversation(this.conversationId).subscribe({
+      next: () => { this.busy = false; if (this.conversation) this.conversation.status = 'AUTO'; this.show('Listo, el bot vuelve a responder este chat.'); },
+      error: () => { this.busy = false; this.show('No se pudo cambiar. Intenta de nuevo.', true); }
     });
   }
 
   deleteConversation(): void {
-    if (!confirm('¿Eliminar esta conversación?')) return;
-    this.api.deleteConversation(this.conversationId).subscribe(() => {
-      this.router.navigate(['/conversations']);
+    this.api.deleteConversation(this.conversationId).subscribe({
+      next: () => this.router.navigate(['/conversations']),
+      error: () => { this.sheet = null; this.show('No se pudo borrar. Intenta de nuevo.', true); }
     });
   }
 
-  goBack(): void { this.router.navigate(['/conversations']); }
+  // ── Textos ──────────────────────────────────────────────────────────────
 
-  getInitial(): string {
-    return (this.conversation?.contact?.displayName ||
-            this.conversation?.contact?.phone || '?').charAt(0).toUpperCase();
+  name(): string {
+    const c = this.conversation?.contact;
+    return c?.displayName || this.prettyPhone(c?.phone) || 'Cliente';
+  }
+
+  initial(): string {
+    return (this.name().replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/g, '') || '?').charAt(0).toUpperCase();
+  }
+
+  phoneLabel(): string {
+    const p = this.conversation?.contact?.phone;
+    const pretty = this.prettyPhone(p);
+    return pretty && pretty !== p ? pretty : (this.waLink() ? p || '' : 'Número oculto por WhatsApp');
+  }
+
+  waLink(): string | null {
+    const d = (this.conversation?.contact?.phone || '').replace(/\D/g, '');
+    const local = d.length === 12 && d.startsWith('57') ? d.substring(2) : d;
+    return local.length === 10 && local.startsWith('3') ? `https://wa.me/57${local}` : null;
+  }
+
+  private prettyPhone(p?: string | null): string {
+    const d = (p || '').replace(/\D/g, '');
+    const local = d.length === 12 && d.startsWith('57') ? d.substring(2) : d;
+    return local.length === 10 ? `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : '';
+  }
+
+  isBotMsg(m: Message): boolean {
+    return m.direction === 'OUTBOUND' && m.processedBy !== 'HUMAN';
+  }
+
+  text(m: Message): string {
+    if (m.content) return m.content;
+    switch (m.messageType) {
+      case 'IMAGE': return '📷 Envió una foto';
+      case 'DOCUMENT': return '📄 Envió un documento';
+      case 'AUDIO': return '🎤 Nota de voz';
+      case 'VIDEO': return '🎬 Envió un video';
+      case 'LOCATION': return '📍 Ubicación';
+      case 'STICKER': return 'Sticker';
+      default: return 'Archivo adjunto';
+    }
+  }
+
+  time(iso: string): string {
+    return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  }
+
+  showDate(i: number): boolean {
+    if (i === 0) return true;
+    return new Date(this.messages[i - 1].sentAt).toDateString() !== new Date(this.messages[i].sentAt).toDateString();
+  }
+
+  dayLabel(iso: string): string {
+    const d = new Date(iso);
+    const today = new Date();
+    const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return 'Hoy';
+    if (d.toDateString() === yesterday.toDateString()) return 'Ayer';
+    const s = d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+    return s.charAt(0).toUpperCase() + s.slice(1);
   }
 
   trackById(_: number, msg: Message): string { return msg.id; }
 
-  shouldShowDate(msg: Message, all: Message[]): boolean {
-    const idx = all.indexOf(msg);
-    if (idx === 0) return true;
-    const prev = all[idx - 1];
-    const prevDate = new Date(prev.sentAt).toDateString();
-    const currDate = new Date(msg.sentAt).toDateString();
-    return prevDate !== currDate;
+  private show(text: string, isError = false): void {
+    this.toast = text;
+    this.toastError = isError;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toast = '', 3500);
   }
-
-  getProcessedLabel(p: string): string {
-    const m: Record<string, string> = {
-      KEYWORD: 'Keyword', FAQ: 'FAQ', AI: 'IA', HUMAN: 'Humano', SYSTEM: 'Sistema'
-    };
-    return m[p] || p;
-  }
-
-  getProcessedClass(p: string): string {
-    const m: Record<string, string> = {
-      KEYWORD: 'pb-keyword', FAQ: 'pb-faq', AI: 'pb-ai', HUMAN: 'pb-human', SYSTEM: 'pb-system'
-    };
-    return m[p] || '';
-  }
-
-  ngOnDestroy(): void { this.subs.unsubscribe(); }
 }

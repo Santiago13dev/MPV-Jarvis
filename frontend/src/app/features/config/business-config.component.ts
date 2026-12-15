@@ -1,227 +1,180 @@
 import { Component, OnInit } from '@angular/core';
 import { ApiService } from '../../core/services/api.service';
-import { BusinessConfig, BusinessHours } from '../../core/models/models';
+import { BusinessConfig } from '../../core/models/models';
 
+/**
+ * "Datos del restaurante": solo lo que de verdad cambia el comportamiento del bot, explicado en palabras sencillas.
+ * (El horario laboral y el mensaje "fuera de horario" ya no se usan: el bot atiende 24/7.)
+ */
 @Component({
   selector: 'app-business-config',
   template: `
-    <div class="page-header">
-      <div><h1>Configuración</h1><p>Personaliza el comportamiento del bot y el negocio</p></div>
-    </div>
+    <div class="ui-page cfg">
+      <header class="ui-head">
+        <div class="ui-head-text">
+          <h1>Datos del restaurante</h1>
+          <p>Lo que el bot necesita saber. Cambia algo, toca "Guardar" y el bot lo usa de inmediato.</p>
+        </div>
+      </header>
 
-    <div class="config-grid" *ngIf="config">
+      <div class="loading" *ngIf="!config && !error"><div class="spinner"></div></div>
+      <div class="ui-empty" *ngIf="error"><strong>No pude cargar los datos</strong><p>Revisa el internet e intenta de nuevo.</p></div>
 
-      <!-- Información del negocio -->
-      <div class="card">
-        <h3>🏢 Información del Negocio</h3>
-        <div class="form-group">
-          <label>Nombre del negocio *</label>
-          <input class="form-control" [(ngModel)]="config.businessName" placeholder="Mi Negocio">
-        </div>
-        <div class="form-group">
-          <label>Tipo de negocio</label>
-          <input class="form-control" [(ngModel)]="config.businessType" placeholder="Restaurante, Tienda, Clínica...">
-        </div>
-        <div class="form-group">
-          <label>Mensaje de bienvenida</label>
-          <textarea class="form-control" [(ngModel)]="config.welcomeMessage" rows="3"
-            placeholder="¡Hola! 👋 Bienvenido. Soy el asistente virtual. ¿En qué puedo ayudarte?"></textarea>
-        </div>
-        <div class="form-group">
-          <label>Mensaje fuera de horario</label>
-          <textarea class="form-control" [(ngModel)]="config.offHoursMessage" rows="3"
-            placeholder="⏰ Estamos fuera de horario. Te responderemos pronto."></textarea>
-        </div>
-        <div class="form-group">
-          <label>Segundos antes de transferir a humano</label>
-          <input class="form-control" type="number" [(ngModel)]="config.humanDelaySeconds" min="0" max="3600">
-        </div>
-        <div class="form-group">
-          <label>WhatsApp del dueño / asesor</label>
-          <input class="form-control" [(ngModel)]="config.adminPhone" placeholder="573001234567">
-          <small class="text-xs text-muted">Desde este número se atiende por WhatsApp: le llegan los clientes que piden una persona, las reservas nuevas y los comprobantes, y lo que escriba se le reenvía al cliente. Escribe <strong>#ayuda</strong> desde ese celular para ver los comandos. No pongas aquí el número del bot.</small>
-        </div>
-        <div class="toggle-row">
-          <div>
-            <strong>Inteligencia Artificial</strong>
-            <p class="text-sm text-muted">Activar IA para mensajes que no tengan FAQ ni keyword</p>
-          </div>
-          <label class="toggle-switch">
-            <input type="checkbox" [(ngModel)]="config.aiEnabled">
-            <span class="toggle-slider"></span>
+      <ng-container *ngIf="config as c">
+        <section class="card">
+          <div class="sec-head"><span class="sec-icon"><app-icon name="whatsapp" [size]="22"></app-icon></span>
+            <div><h3>WhatsApp del dueño</h3><p>El celular desde el que atiendes a los clientes.</p></div></div>
+          <label class="ui-field">Número de celular
+            <input type="tel" inputmode="numeric" [(ngModel)]="c.adminPhone" placeholder="314 261 7362">
           </label>
-        </div>
-        <div class="form-group" *ngIf="config.aiEnabled">
-          <label>Tokens máximos por respuesta IA</label>
-          <input class="form-control" type="number" [(ngModel)]="config.maxAiTokens" min="100" max="2000">
-          <small class="text-xs text-muted">Más tokens = respuestas más largas y más costosas</small>
-        </div>
-        <button class="btn btn-primary" (click)="saveConfig()" [disabled]="savingConfig">
-          <span *ngIf="savingConfig" class="spinner" style="width:16px;height:16px;border-width:2px"></span>
-          💾 Guardar configuración
-        </button>
-        <div class="alert alert-success" *ngIf="savedConfig" style="margin-top:var(--spacing-sm)">
-          ✅ Configuración guardada correctamente
-        </div>
-      </div>
+          <ul class="facts">
+            <li>Te llegan los clientes que piden hablar con una persona, las reservas nuevas y los comprobantes de pago.</li>
+            <li>Lo que respondas desde ese WhatsApp le llega al cliente desde el número del restaurante.</li>
+            <li>Escribe <b>#ayuda</b> desde ese celular para ver todo lo que puedes hacer.</li>
+          </ul>
+          <p class="warn"><app-icon name="alert" [size]="16"></app-icon> No pongas aquí el número del bot.</p>
+        </section>
 
-      <!-- Horarios laborales -->
-      <div class="card hours-card">
-        <h3>🕐 Horarios Laborales</h3>
-        <p class="text-sm text-muted" style="margin-bottom:var(--spacing-md)">
-          Fuera de estos horarios el bot enviará el mensaje de "fuera de horario"
-        </p>
-        <div class="hours-list">
-          <div class="hours-row" *ngFor="let h of hours">
-            <div class="day-toggle">
-              <label class="toggle-switch mini">
-                <input type="checkbox" [(ngModel)]="h.isActive">
-                <span class="toggle-slider"></span>
-              </label>
-              <span class="day-name" [class.day-active]="h.isActive">{{ dayNames[h.dayOfWeek] }}</span>
-            </div>
-            <div class="time-inputs" [class.disabled]="!h.isActive">
-              <input class="form-control time-input" type="time" [(ngModel)]="h.openTime" [disabled]="!h.isActive">
-              <span class="time-sep">—</span>
-              <input class="form-control time-input" type="time" [(ngModel)]="h.closeTime" [disabled]="!h.isActive">
-            </div>
+        <section class="card">
+          <div class="sec-head"><span class="sec-icon"><app-icon name="chat" [size]="22"></app-icon></span>
+            <div><h3>Saludo del bot</h3><p>Lo primero que recibe un cliente cuando escribe.</p></div></div>
+          <label class="ui-field"><textarea rows="5" [(ngModel)]="c.welcomeMessage"
+            placeholder="¡Hola! 👋 Bienvenido a La Montaña del Bendito Chicharrón. ¿En qué te puedo ayudar?"></textarea></label>
+          <div class="preview" *ngIf="c.welcomeMessage">
+            <span class="preview-label">Así lo ve el cliente</span>
+            <div class="bubble">{{ c.welcomeMessage }}</div>
           </div>
-        </div>
-        <div class="hours-footer">
-          <button class="btn btn-primary" (click)="saveHours()" [disabled]="savingHours">
-            <span *ngIf="savingHours" class="spinner" style="width:16px;height:16px;border-width:2px"></span>
-            💾 Guardar horarios
+        </section>
+
+        <section class="card">
+          <div class="sec-head"><span class="sec-icon"><app-icon name="star" [size]="22"></app-icon></span>
+            <div><h3>Reseñas en Google</h3><p>Al día siguiente de la visita, el bot pregunta cómo les fue. A quien pone 4 o 5 estrellas le manda este enlace.</p></div></div>
+          <label class="ui-field">Enlace para dejar reseña
+            <input type="url" [(ngModel)]="c.googleReviewUrl" placeholder="https://g.page/r/…/review">
+          </label>
+          <details class="how">
+            <summary>¿Dónde consigo el enlace?</summary>
+            <ol>
+              <li>En Google busca el nombre del restaurante con la cuenta del negocio abierta.</li>
+              <li>Toca <b>"Pedir reseñas"</b> (o "Obtener más reseñas").</li>
+              <li>Copia el enlace y pégalo aquí.</li>
+            </ol>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="sec-head"><span class="sec-icon"><app-icon name="home" [size]="22"></app-icon></span>
+            <div><h3>Nombre del restaurante</h3></div></div>
+          <label class="ui-field"><input [(ngModel)]="c.businessName" placeholder="La Montaña del Bendito Chicharrón"></label>
+        </section>
+
+        <section class="card">
+          <button class="adv-toggle" (click)="advanced = !advanced">
+            <span><app-icon name="settings" [size]="20"></app-icon> Opciones avanzadas</span>
+            <app-icon [name]="advanced ? 'x' : 'chevron'" [size]="18"></app-icon>
           </button>
-          <div class="alert alert-success" *ngIf="savedHours" style="margin-top:var(--spacing-sm)">
-            ✅ Horarios guardados
-          </div>
-        </div>
-      </div>
+          <ng-container *ngIf="advanced">
+            <label class="switch-row">
+              <div><strong>Responder con inteligencia artificial</strong>
+                <span>Cuando un cliente pregunta algo que no está en "Respuestas del bot", la IA intenta contestar. Si la apagas, esas preguntas pasan a ti.</span></div>
+              <span class="toggle"><input type="checkbox" [(ngModel)]="c.aiEnabled"><span></span></span>
+            </label>
+            <label class="ui-field">Minutos sin respuesta antes de pasar el cliente a ti
+              <small>Si el bot no supo qué contestar y el cliente insiste dentro de este tiempo, te lo pasa.</small>
+              <input type="number" min="0" max="60" [ngModel]="minutes" (ngModelChange)="setMinutes($event)">
+            </label>
+          </ng-container>
+        </section>
 
+        <div class="save"><button class="ui-btn block" (click)="save()" [disabled]="saving">
+          <app-icon name="check" [size]="20"></app-icon> {{ saving ? 'Guardando…' : 'Guardar' }}</button></div>
+      </ng-container>
     </div>
 
-    <div class="empty-state" *ngIf="!config">
-      <div class="spinner" style="width:32px;height:32px;border-width:3px"></div>
-      <p>Cargando configuración...</p>
-    </div>
+    <div class="ui-toast" *ngIf="toast" [class.error]="toastError">{{ toast }}</div>
   `,
   styles: [`
-    .config-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--spacing-lg);
-      h3 { font-size: var(--font-size-lg); font-weight: 700; margin-bottom: var(--spacing-lg); }
-      @media (max-width: 860px) { grid-template-columns: 1fr; }
-    }
-
-    @media (max-width: 767px) {
-      .config-grid { gap: var(--spacing-md); }
-      .config-grid .card { padding: var(--spacing-md); }
-      .config-grid .btn { width: 100%; justify-content: center; }
-    }
-
-    .toggle-row {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: var(--spacing-md);
-      padding: var(--spacing-md) 0; border-top: 1px solid var(--color-border);
-      border-bottom: 1px solid var(--color-border); margin: var(--spacing-md) 0;
-    }
-
-    /* Toggle switch */
-    .toggle-switch {
-      position: relative; display: inline-block; width: 46px; height: 24px; cursor: pointer;
-      input { opacity: 0; width: 0; height: 0; }
-      &.mini { width: 38px; height: 20px; }
-    }
-    .toggle-slider {
-      position: absolute; inset: 0; background: var(--color-bg-input);
-      border: 1px solid var(--color-border); border-radius: var(--radius-full);
-      transition: all var(--transition-md);
-      &::before {
-        content: ''; position: absolute; width: 18px; height: 18px;
-        left: 2px; top: 2px; background: var(--color-text-muted);
-        border-radius: 50%; transition: all var(--transition-md);
-      }
-    }
-    input:checked + .toggle-slider {
-      background: rgba(37,211,102,0.2); border-color: var(--color-primary);
-      &::before { transform: translateX(22px); background: var(--color-primary); }
-    }
-    .mini .toggle-slider::before { width: 14px; height: 14px; }
-    .mini input:checked + .toggle-slider::before { transform: translateX(18px); }
-
-    /* Hours */
-    .hours-card { display: flex; flex-direction: column; }
-    .hours-list { display: flex; flex-direction: column; gap: var(--spacing-sm); }
-    .hours-row {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: var(--spacing-sm);
-      padding: 8px 0; border-bottom: 1px solid var(--color-border);
-      &:last-child { border-bottom: none; }
-    }
-    .day-toggle { display: flex; align-items: center; gap: var(--spacing-sm); width: 110px; flex-shrink: 0; }
-    .day-name { font-size: var(--font-size-sm); font-weight: 500; color: var(--color-text-muted);
-      &.day-active { color: var(--color-text-primary); } }
-    .time-inputs { display: flex; align-items: center; gap: var(--spacing-sm);
-      &.disabled { opacity: 0.4; pointer-events: none; } }
-    .time-input { width: 100px; padding: 6px 10px; font-size: var(--font-size-sm); }
-    .time-sep { color: var(--color-text-muted); }
-    .hours-footer { position: sticky; bottom: 0; background: var(--color-bg-card); padding-top: var(--spacing-md); margin-top: auto; }
-
-    @media (max-width: 420px) {
-      .hours-row { flex-wrap: wrap; }
-      .day-toggle { width: auto; }
-      .time-inputs { width: 100%; justify-content: flex-end; }
-      .time-input { width: 90px; min-height: 36px; padding: 5px 8px; }
-    }
-
-    @media (max-width: 340px) {
-      .time-inputs { justify-content: space-between; }
-      .time-input { flex: 1; width: auto; }
-    }
+    .cfg { max-width: 760px; }
+    .loading { display: flex; justify-content: center; padding: 48px; }
+    .card { margin-bottom: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .sec-head { display: flex; gap: 12px; align-items: flex-start;
+      h3 { margin: 0; } p { color: var(--color-text-secondary); font-size: 14px; line-height: 1.45; margin-top: 2px; } }
+    .sec-icon { width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0; display: grid; place-items: center;
+      background: var(--color-primary-light); color: var(--color-primary-dark); }
+    .facts { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: 14px; line-height: 1.45; }
+    .warn { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: #8A5806; }
+    .preview { background: #F6EFE6; border-radius: 16px; padding: 12px; }
+    .preview-label { display: block; font-size: 12px; font-weight: 700; color: var(--color-text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+    .bubble { background: #FFF6EC; border-radius: 16px 4px 16px 16px; padding: 10px 12px; margin-left: 12%; white-space: pre-wrap;
+      font-size: 15px; line-height: 1.45; box-shadow: 0 1px 1px rgba(43,27,16,.08); }
+    .how { font-size: 14px; color: var(--color-text-secondary);
+      summary { cursor: pointer; font-weight: 600; color: var(--color-primary-dark); }
+      ol { padding-left: 20px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; } }
+    .adv-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: none;
+      font-family: inherit; font-size: 16px; font-weight: 700; color: var(--color-brown); cursor: pointer; padding: 0;
+      span { display: inline-flex; align-items: center; gap: 10px; } }
+    .switch-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; cursor: pointer;
+      strong { display: block; color: var(--color-brown); } span { font-size: 14px; color: var(--color-text-secondary); line-height: 1.45; } }
+    .toggle { flex-shrink: 0;
+      input { position: absolute; opacity: 0; width: 0; height: 0; }
+      > span { display: block; width: 48px; height: 28px; border-radius: 999px; background: #D9CDBF; position: relative; transition: background .15s;
+        &::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+          box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; } }
+      input:checked + span { background: var(--color-forest); &::after { transform: translateX(20px); } } }
+    .save { margin-bottom: 20px; }
+    @media (min-width: 768px) { .save { max-width: 320px; margin-left: auto; } }
   `]
 })
 export class BusinessConfigComponent implements OnInit {
   config: BusinessConfig | null = null;
-  hours: BusinessHours[] = [];
-  savingConfig = false;
-  savingHours  = false;
-  savedConfig  = false;
-  savedHours   = false;
-
-  dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  error = false;
+  saving = false;
+  advanced = false;
+  toast = '';
+  toastError = false;
+  private toastTimer: any;
 
   constructor(private api: ApiService) {}
 
   ngOnInit(): void {
-    this.api.getBusinessConfig().subscribe(r => { if (r.data) this.config = r.data; });
-    this.api.getBusinessHours().subscribe(r => {
-      this.hours = (r.data || []).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    this.api.getBusinessConfig().subscribe({
+      next: r => {
+        const c = r.data;
+        // Mostrar el celular como se escribe en Colombia (sin el 57); al guardar se vuelve a agregar.
+        const d = (c?.adminPhone || '').replace(/\D/g, '');
+        if (c && d.length === 12 && d.startsWith('57')) c.adminPhone = d.substring(2);
+        this.config = c;
+      },
+      error: () => this.error = true
     });
   }
 
-  saveConfig(): void {
+  get minutes(): number { return Math.round((this.config?.humanDelaySeconds ?? 0) / 60); }
+
+  setMinutes(v: number | string): void {
+    if (this.config) this.config.humanDelaySeconds = Math.max(0, Math.round(Number(v) || 0)) * 60;
+  }
+
+  save(): void {
     if (!this.config) return;
-    this.savingConfig = true;
-    this.api.updateBusinessConfig(this.config).subscribe({
-      next: () => {
-        this.savingConfig = false;
-        this.savedConfig = true;
-        setTimeout(() => this.savedConfig = false, 3000);
-      },
-      error: () => { this.savingConfig = false; }
+    const c = this.config;
+    if (c.googleReviewUrl && !/^https:\/\//i.test(c.googleReviewUrl.trim())) {
+      this.show('El enlace de Google debe empezar por https://', true);
+      return;
+    }
+    const digits = (c.adminPhone || '').replace(/\D/g, '');
+    if (digits) c.adminPhone = digits.length === 10 ? '57' + digits : digits;
+    this.saving = true;
+    this.api.updateBusinessConfig(c).subscribe({
+      next: r => { this.saving = false; if (r.data) this.config = r.data; this.show('Guardado. El bot ya usa los cambios.'); },
+      error: e => { this.saving = false; this.show(e?.error?.message || 'No se pudo guardar. Intenta de nuevo.', true); }
     });
   }
 
-  saveHours(): void {
-    this.savingHours = true;
-    this.api.updateBusinessHours(this.hours).subscribe({
-      next: () => {
-        this.savingHours = false;
-        this.savedHours = true;
-        setTimeout(() => this.savedHours = false, 3000);
-      },
-      error: () => { this.savingHours = false; }
-    });
+  private show(text: string, isError = false): void {
+    this.toast = text;
+    this.toastError = isError;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toast = '', 3500);
   }
 }

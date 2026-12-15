@@ -39,6 +39,11 @@ public class ReservationResponse {
     private LocalDateTime paymentReceiptUploadedAt;
     private LocalDateTime createdAt;
 
+    // ── Reseña después de la visita (V37) ──
+    private Short reviewRating;
+    private String reviewComment;
+    private Boolean attended;
+
     // ── Compatibilidad con el dashboard anterior ──
     private LocalDateTime reservationDate;
     private BigDecimal amount;
@@ -68,6 +73,9 @@ public class ReservationResponse {
                 .hasReceipt(e.getPaymentReceiptUploadedAt() != null)
                 .paymentReceiptUploadedAt(e.getPaymentReceiptUploadedAt())
                 .createdAt(e.getCreatedAt())
+                .reviewRating(e.getReviewRating())
+                .reviewComment(e.getReviewComment())
+                .attended(e.getAttended())
                 .reservationDate(e.getReservationDate())
                 .amount(e.getAmount())
                 .peopleCount(e.getPartySize())

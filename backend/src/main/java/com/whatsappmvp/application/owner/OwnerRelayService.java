@@ -228,6 +228,11 @@ public class OwnerRelayService {
                 case "hoy" -> out.add(Outgoing.toOwner(ownerJid, digest.dayReport(today(), "Reservas de hoy")));
                 case "manana" -> out.add(Outgoing.toOwner(ownerJid,
                         digest.dayReport(today().plusDays(1), "Reservas de mañana")));
+                case "semana" -> {
+                    // Semana en curso hasta hoy (lunes → hoy)
+                    LocalDate monday = today().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+                    out.add(Outgoing.toOwner(ownerJid, digest.weeklyReport(monday, today())));
+                }
                 default -> out.add(Outgoing.toOwner(ownerJid, help()));
             }
             return;
@@ -395,6 +400,7 @@ public class OwnerRelayService {
                 • *#fin* → el bot vuelve a atender al cliente.
                 • *#chats* → clientes que esperan respuesta tuya.
                 • *#hoy* / *#mañana* → reservas del día.
+                • *#semana* → resumen de la semana (reservas, reseñas, preguntas nuevas).
                 • *#aprobar 104* → confirma el pago de la reserva #104.
                 • *#rechazar 104 motivo* → pide otro comprobante.
                 • *#ayuda* → este mensaje.""";
@@ -425,6 +431,11 @@ public class OwnerRelayService {
                 }
             }
         }
+    }
+
+    /** Aviso al dueño que sale después del commit de la transacción actual (o ya, si no hay una). */
+    public void notifyOwner(String text) {
+        sendToOwnerAfterCommit(text);
     }
 
     private void sendToOwnerAfterCommit(String text) {

@@ -35,7 +35,11 @@ public class OwnerScheduledJobs {
     private final ReservationNotificationService notifications;
     private final OwnerDigestService digest;
     private final OwnerRelayService ownerRelay;
+    private final ReviewService reviewService;
     private final Clock clock;
+
+    @Value("${app.reviews.enabled:true}")
+    private boolean reviewsEnabled;
 
     @Value("${app.reminders.enabled:true}")
     private boolean remindersEnabled;
@@ -82,6 +86,30 @@ public class OwnerScheduledJobs {
         }
         if (sent > 0) log.info("[Reminders] {} recordatorio(s) enviados para el {}", sent, date);
         return sent;
+    }
+
+    /**
+     * Encuesta de reseña a quienes tuvieron reserva confirmada ayer, entre las 11:00 y las 19:00.
+     * Cada 15 minutos: los chats que estaban ocupados se intentan en la siguiente pasada.
+     */
+    @Scheduled(fixedDelayString = "${app.reviews.check-interval-ms:900000}", initialDelay = 180_000)
+    public void askYesterdaysReviews() {
+        if (!reviewsEnabled) return;
+        LocalTime now = LocalTime.now(clock);
+        if (now.getHour() < 11 || now.getHour() >= 19) return;
+        reviewService.requestReviewsFor(LocalDate.now(clock).minusDays(1));
+    }
+
+    /** Lunes temprano: resumen de la semana anterior (lunes a domingo) al dueño. */
+    @Scheduled(cron = "${app.owner.weekly-report-cron:0 5 8 * * MON}", zone = "${app.reservations.timezone:America/Bogota}")
+    public void weeklyReport() {
+        try {
+            LocalDate lastMonday = LocalDate.now(clock).minusWeeks(1)
+                    .with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+            ownerRelay.sendToOwner(digest.weeklyReport(lastMonday, lastMonday.plusDays(6)));
+        } catch (Exception e) {
+            log.error("[Owner] Reporte semanal fallido: {}", e.getMessage());
+        }
     }
 
     /** Resumen de la mañana al dueño. Solo si hay algo que contar: reservas hoy o clientes esperándolo. */

@@ -51,7 +51,34 @@ public class ConversationController {
         } else {
             result = conversationRepository.findAllByOrderByLastMessageAtDesc(pageable);
         }
+        fillPreviews(result.getContent());
         return ResponseEntity.ok(ApiResponse.ok(result));
+    }
+
+    /** Agrega a cada chat su último mensaje, en una sola consulta. */
+    private void fillPreviews(java.util.List<ConversationEntity> list) {
+        if (list.isEmpty()) return;
+        java.util.Map<String, ConversationEntity> byId = new java.util.HashMap<>();
+        list.forEach(c -> byId.put(c.getId().toString(), c));
+        for (Object[] row : messageRepository.findLatestByConversationIds(
+                list.stream().map(ConversationEntity::getId).toList())) {
+            ConversationEntity c = byId.get(String.valueOf(row[0]));
+            if (c == null) continue;
+            String text = row[1] == null ? null : row[1].toString().replaceAll("\\s+", " ").trim();
+            if (text != null && text.length() > 120) text = text.substring(0, 117) + "…";
+            c.setLastMessagePreview(text);
+            c.setLastMessageDirection(row[2] == null ? null : row[2].toString());
+            c.setLastMessageBy(row[3] == null ? null : row[3].toString());
+        }
+    }
+
+    /** Un chat (encabezado de la conversación: nombre, teléfono, estado, Chat #N). */
+    @GetMapping("/conversations/{id}")
+    public ResponseEntity<ApiResponse<ConversationEntity>> get(@PathVariable UUID id) {
+        ConversationEntity c = conversationRepository.findById(id)
+            .filter(x -> !Boolean.TRUE.equals(x.getIsDeleted()))
+            .orElseThrow(() -> new NotFoundException("Conversation", id));
+        return ResponseEntity.ok(ApiResponse.ok(c));
     }
 
     @GetMapping("/conversations/{id}/messages")

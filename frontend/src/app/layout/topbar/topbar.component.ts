@@ -11,6 +11,11 @@ import { SessionStatus } from '../../core/models/models';
   template: `
     <header class="topbar">
       <div class="topbar-left">
+        <!-- Volver: en las pantallas de Ajustes y dentro de un chat -->
+        <button class="back" type="button" *ngIf="backTo" (click)="goBack()" aria-label="Volver">
+          <app-icon name="back" [size]="22"></app-icon>
+          <span>{{ backLabel }}</span>
+        </button>
         <h2 class="page-title">{{ pageTitle }}</h2>
       </div>
       <div class="topbar-right">
@@ -84,14 +89,15 @@ import { SessionStatus } from '../../core/models/models';
         </div>
 
         <!-- Estado sesión WhatsApp -->
-        <div class="session-pill" [class]="'pill-' + sessionStatus.toLowerCase()">
+        <a class="session-pill" routerLink="/whatsapp" [class]="'session-pill pill-' + sessionStatus.toLowerCase()" title="Conexión de WhatsApp">
           <span class="status-dot"
             [class.connected]="sessionStatus === 'CONNECTED'"
             [class.connecting]="sessionStatus === 'CONNECTING' || sessionStatus === 'QR_READY'"
             [class.disconnected]="sessionStatus === 'DISCONNECTED' || sessionStatus === 'ERROR'">
           </span>
-          <span>{{ sessionLabel }}</span>
-        </div>
+          <span class="long">{{ sessionLabel }}</span>
+          <span class="short">{{ sessionStatus === 'CONNECTED' ? 'Conectado' : sessionStatus === 'QR_READY' || sessionStatus === 'CONNECTING' ? 'Conectando' : 'Apagado' }}</span>
+        </a>
       </div>
     </header>
   `,
@@ -99,7 +105,8 @@ import { SessionStatus } from '../../core/models/models';
     .topbar {
       height: var(--topbar-height);
       padding-top: var(--safe-top);
-      background: var(--color-bg-surface);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--color-border);
       display: flex;
       align-items: center;
@@ -109,10 +116,16 @@ import { SessionStatus } from '../../core/models/models';
       padding-right: var(--content-padding);
       flex-shrink: 0;
     }
-    .topbar-left { min-width: 0; flex: 1; }
+    .topbar-left { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; }
+    .back {
+      display: inline-flex; align-items: center; gap: 2px; padding: 6px 10px 6px 4px; border-radius: 12px;
+      border: 1px solid var(--color-border); background: var(--color-bg-card); color: var(--color-primary-dark);
+      font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    }
     .page-title {
-      font-size: var(--font-size-lg);
-      font-weight: 600;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
       color: var(--color-text-primary);
       white-space: nowrap;
       overflow: hidden;
@@ -133,14 +146,19 @@ import { SessionStatus } from '../../core/models/models';
       white-space: nowrap;
     }
 
+    .session-pill { text-decoration: none !important; }
+    .session-pill .short { display: none; }
     @media (max-width: 767px) {
-      .page-title { font-size: var(--font-size-md); }
+      .session-pill .long { display: none; }
+      .session-pill .short { display: inline; }
+      .page-title { font-size: 18px; }
+      .back span { display: none; }
     }
 
     /* En pantallas muy angostas solo se muestra el punto de estado */
     @media (max-width: 380px) {
       .session-pill { padding: 6px; gap: 0; }
-      .session-pill span:last-child { display: none; }
+      .session-pill .short { display: none; }
     }
     .pill-connected  { border-color: rgba(37,211,102,0.4); background: rgba(37,211,102,0.08); color: var(--color-success); }
     .pill-qr_ready   { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); color: var(--color-warning); }
@@ -259,7 +277,7 @@ import { SessionStatus } from '../../core/models/models';
 })
 export class TopbarComponent implements OnInit, OnDestroy {
   sessionStatus: SessionStatus = 'DISCONNECTED';
-  pageTitle = 'Dashboard';
+  pageTitle = 'Hoy';
 
   notifPanelOpen = false;
   notifBusy = false;
@@ -269,16 +287,42 @@ export class TopbarComponent implements OnInit, OnDestroy {
   private subs = new Subscription();
 
   private routeTitles: Record<string, string> = {
-    '/dashboard':     'Dashboard',
-    '/whatsapp':      'Conexión WhatsApp',
-    '/conversations': 'Conversaciones',
-    '/faqs':          'FAQs',
-    '/config':        'Configuración',
+    '/dashboard':     'Hoy',
+    '/metricas':      'Cómo va el bot',
+    '/whatsapp':      'Conexión de WhatsApp',
+    '/conversations': 'Chats',
+    '/reservations':  'Reservas',
+    '/faqs':          'Respuestas del bot',
+    '/config':        'Datos del restaurante',
+    '/ajustes':       'Ajustes',
   };
+
+  /** A dónde lleva el botón "Volver" (null = no se muestra). */
+  backTo: string | null = null;
+  backLabel = '';
+
+  private parentOf(url: string): { to: string; label: string } | null {
+    const path = url.split('?')[0];
+    if (['/whatsapp', '/faqs', '/config', '/metricas'].includes(path)) return { to: '/ajustes', label: 'Ajustes' };
+    if (path.startsWith('/conversations/')) return { to: '/conversations', label: 'Chats' };
+    return null;
+  }
+
+  private applyRoute(url: string): void {
+    const base = '/' + url.split('?')[0].split('/')[1];
+    this.pageTitle = this.routeTitles[base] || 'Bendito Chicharrón';
+    const parent = this.parentOf(url);
+    this.backTo = parent?.to ?? null;
+    this.backLabel = parent?.label ?? '';
+  }
+
+  goBack(): void {
+    if (this.backTo) this.router.navigateByUrl(this.backTo);
+  }
 
   get sessionLabel(): string {
     const labels: Record<SessionStatus, string> = {
-      CONNECTED:    'WhatsApp Conectado',
+      CONNECTED:    'WhatsApp conectado',
       CONNECTING:   'Conectando...',
       QR_READY:     'Escanear QR',
       DISCONNECTED: 'Desconectado',
@@ -295,14 +339,13 @@ export class TopbarComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    // Título dinámico según la ruta
+    // Título dinámico según la ruta (también al abrir una página directamente)
+    this.applyRoute(this.router.url);
     this.subs.add(
       this.router.events
         .pipe(filter(e => e instanceof NavigationEnd))
         .subscribe((e) => {
-          const ne = e as NavigationEnd;
-          const base = '/' + ne.urlAfterRedirects.split('/')[1];
-          this.pageTitle = this.routeTitles[base] || 'Dashboard';
+          this.applyRoute((e as NavigationEnd).urlAfterRedirects);
         })
     );
 

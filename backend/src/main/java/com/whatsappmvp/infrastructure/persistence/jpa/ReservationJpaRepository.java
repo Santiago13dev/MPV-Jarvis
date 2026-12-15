@@ -81,6 +81,20 @@ public interface ReservationJpaRepository
     List<ReservationEntity> findExpiredHolds(@Param("statuses") Collection<ReservationStatus> statuses,
                                              @Param("now") LocalDateTime now);
 
+    /** Reservas con comprobante esperando revisión, desde una fecha (inicio del panel). */
+    @Query("SELECT r FROM ReservationEntity r WHERE r.status = com.whatsappmvp.domain.enums.ReservationStatus.PAYMENT_RECEIPT_SENT " +
+           "AND r.slotDate >= :from ORDER BY r.slotDate, r.slotTime")
+    List<ReservationEntity> findReceiptsToReview(@Param("from") LocalDate from);
+
+    /** Reservas calificadas desde una fecha, las más recientes primero. */
+    @Query("SELECT r FROM ReservationEntity r WHERE r.reviewRating IS NOT NULL AND r.slotDate >= :from " +
+           "ORDER BY r.slotDate DESC, r.reservationNumber DESC")
+    List<ReservationEntity> findRatedSince(@Param("from") LocalDate from);
+
+    /** Todas las reservas de un rango de días (reporte semanal). */
+    @Query("SELECT r FROM ReservationEntity r WHERE r.slotDate >= :from AND r.slotDate <= :to")
+    List<ReservationEntity> findBySlotDateRange(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /** Reservas de un día en ciertos estados, por hora: resumen del dueño (#hoy) y recordatorios. */
     @Query("SELECT r FROM ReservationEntity r WHERE r.slotDate = :date AND r.status IN :statuses " +
            "ORDER BY r.slotTime, r.reservationNumber")

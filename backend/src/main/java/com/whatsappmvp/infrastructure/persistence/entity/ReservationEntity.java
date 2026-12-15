@@ -115,6 +115,21 @@ public class ReservationEntity {
     @Column(name = "reminder_sent_at")
     private LocalDateTime reminderSentAt;
 
+    /** Reseña después de la visita (V37). */
+    @Column(name = "review_requested_at")
+    private LocalDateTime reviewRequestedAt;
+
+    /** 1-5 estrellas que dio el cliente. */
+    @Column(name = "review_rating")
+    private Short reviewRating;
+
+    @Column(name = "review_comment", columnDefinition = "TEXT")
+    private String reviewComment;
+
+    /** false = el cliente respondió "No pude ir". null = no se sabe. */
+    @Column(name = "attended")
+    private Boolean attended;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conversation_id")
     private ConversationEntity conversation;

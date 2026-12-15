@@ -53,6 +53,18 @@ public class ConversationEntity {
     private String remoteJid;
 
     /** Número corto y estable ("Chat #12") que ve el dueño en WhatsApp al atender este chat (V36). */
+    /** Vista previa para la lista de chats (no se guarda; la llena ConversationController). */
+    @Transient
+    private String lastMessagePreview;
+
+    /** INBOUND / OUTBOUND del último mensaje (no se guarda). */
+    @Transient
+    private String lastMessageDirection;
+
+    /** Quién escribió el último mensaje saliente: HUMAN, AI, FAQ… (no se guarda). */
+    @Transient
+    private String lastMessageBy;
+
     @Column(name = "handoff_number")
     private Integer handoffNumber;
 

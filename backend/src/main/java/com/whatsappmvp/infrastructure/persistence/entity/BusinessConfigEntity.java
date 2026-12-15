@@ -37,6 +37,10 @@ public class BusinessConfigEntity {
     @Column(name = "owner_active_conversation_id")
     private java.util.UUID ownerActiveConversationId;
 
+    /** Enlace para dejar reseña en Google: se envía a quien califica 4-5 estrellas (V37). */
+    @Column(name = "google_review_url", length = 500)
+    private String googleReviewUrl;
+
     @Column(name = "welcome_message", columnDefinition = "TEXT")
     private String welcomeMessage;
 

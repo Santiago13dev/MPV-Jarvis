@@ -72,6 +72,10 @@ export interface Conversation {
   status: ConversationStatus;
   lastMessageAt?: string;
   unreadCount: number;
+  handoffNumber?: number | null;
+  lastMessagePreview?: string | null;
+  lastMessageDirection?: MessageDirection | null;
+  lastMessageBy?: ProcessedBy | null;
   assignedTo?: { id: string; fullName: string };
   createdAt: string;
   updatedAt: string;
@@ -136,6 +140,7 @@ export interface BusinessConfig {
   businessType?: string;
   phoneNumber?: string;
   adminPhone?: string;
+  googleReviewUrl?: string;
   welcomeMessage?: string;
   offHoursMessage?: string;
   humanDelaySeconds: number;
@@ -229,6 +234,9 @@ export interface Reservation {
   hasReceipt: boolean;
   paymentReceiptUploadedAt?: string | null;
   createdAt: string;
+  reviewRating?: number | null;
+  reviewComment?: string | null;
+  attended?: boolean | null;
 }
 
 /** Creación manual (dashboard). Pasa por el mismo ReservationService que WhatsApp. */
@@ -339,4 +347,38 @@ export interface DashboardMetrics {
   totalReservations: number;
   pendingReservations: number;
   confirmedReservations: number;
+}
+
+
+// ── Pantalla "Hoy" (GET /api/today) ──────────────────────────────────────
+export interface TodayWaitingChat {
+  conversationId: string;
+  handoffNumber: number | null;
+  name: string;
+  phone: string;
+  lastMessage: string | null;
+  lastMessageFrom: 'INBOUND' | 'OUTBOUND' | null;
+  lastMessageAt: string | null;
+}
+
+export interface TodayReview {
+  reservationNumber: number;
+  customerName: string;
+  date: string;
+  rating: number;
+  comment: string | null;
+}
+
+export interface TodaySummary {
+  date: string;
+  reservations: Reservation[];
+  people: number;
+  vip: number;
+  celebrations: number;
+  tomorrow: { date: string; reservations: number; people: number };
+  receiptsToReview: Reservation[];
+  waitingChats: TodayWaitingChat[];
+  recentReviews: TodayReview[];
+  averageRating: number | null;
+  ratingCount: number;
 }
