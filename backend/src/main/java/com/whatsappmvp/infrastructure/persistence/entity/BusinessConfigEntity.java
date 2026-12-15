@@ -33,6 +33,10 @@ public class BusinessConfigEntity {
     @Column(name = "admin_phone")
     private String adminPhone;
 
+    /** Chat al que van las respuestas del dueño cuando escribe por WhatsApp sin indicar número (V36). */
+    @Column(name = "owner_active_conversation_id")
+    private java.util.UUID ownerActiveConversationId;
+
     @Column(name = "welcome_message", columnDefinition = "TEXT")
     private String welcomeMessage;
 

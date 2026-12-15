@@ -167,4 +167,25 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         assertThat(done.text()).contains("cancelé tu reserva");
         assertThat(reservations.findUpcomingByPhone(phone, ReservationStatus.ACTIVE, LocalDate.now())).isEmpty();
     }
+
+    @Test
+    void aTimeOutsideReservationHoursIsOfferedAlternativesAndInsistingGoesToTheOwner() {
+        String phone = String.valueOf(PHONES.incrementAndGet());
+        ConversationEntity conv = newConversation(phone);
+        LocalDate saturday = LocalDate.now(ZoneId.of("America/Bogota")).plusDays(1)
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(42);
+        String dateText = "el " + saturday.getDayOfMonth() + " de " + MONTHS[saturday.getMonthValue() - 1];
+
+        Result offer = answerOpeningQuestions(conv, phone,
+                say(conv, phone, "Quiero reservar para 4 personas " + dateText + " a las 6 pm", "wa-oh1"), "wa-oh1");
+        assertThat(offer.text()).contains("Las reservas las tomamos en estos horarios").contains("6:00 PM")
+                .contains("encargado");
+        assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus()).isEqualTo(ConversationStatus.AUTO);
+
+        // Insiste con la misma hora: lo atiende el dueño
+        Result handoff = say(conv, phone, "a las 6 pm por favor", "wa-oh2");
+        assertThat(handoff.text()).contains("encargado");
+        assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus())
+                .isEqualTo(ConversationStatus.HUMAN_TAKEOVER);
+    }
 }

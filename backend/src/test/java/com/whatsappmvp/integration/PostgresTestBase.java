@@ -39,5 +39,7 @@ public abstract class PostgresTestBase {
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "30");
         // El job de expiración no debe correr solo durante los tests (se prueba llamando expire() directamente)
         registry.add("app.reservations.expiration-interval-ms", () -> "3600000");
+        // Los recordatorios automáticos tampoco: se prueban llamando sendRemindersFor()
+        registry.add("app.reminders.enabled", () -> "false");
     }
 }

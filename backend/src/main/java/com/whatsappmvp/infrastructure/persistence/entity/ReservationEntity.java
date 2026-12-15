@@ -111,6 +111,10 @@ public class ReservationEntity {
     @Column(name = "payment_receipt_uploaded_at")
     private LocalDateTime paymentReceiptUploadedAt;
 
+    /** Cuándo se le envió al cliente el recordatorio del día anterior (V36). */
+    @Column(name = "reminder_sent_at")
+    private LocalDateTime reminderSentAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conversation_id")
     private ConversationEntity conversation;

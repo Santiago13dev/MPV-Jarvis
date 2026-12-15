@@ -79,6 +79,7 @@ public class MessageProcessingService {
     private final BusinessConfigJpaRepository businessConfigRepository;
     private final ReservationConversationService reservationConversation;
     private final TransactionTemplate transactionTemplate;
+    private final com.whatsappmvp.application.owner.OwnerRelayService ownerRelay;
 
     /**
      * Punto de entrada principal — llamado por WebhookController.
@@ -277,6 +278,12 @@ public class MessageProcessingService {
         // ── PASO 5: Si está en HUMAN_TAKEOVER, no automatizar ─────────────────
         if (ConversationStatus.HUMAN_TAKEOVER.equals(conversation.getStatus())) {
             log.info("[Pipeline] Conversation {} is in HUMAN_TAKEOVER — skipping automation", conversation.getId());
+            // El dueño atiende por WhatsApp: le llega lo que el cliente sigue escribiendo
+            try {
+                ownerRelay.forwardCustomerMessage(conversation, content, messageType);
+            } catch (Exception e) {
+                log.warn("[Pipeline] No se pudo reenviar al dueño: {}", e.getMessage());
+            }
             return;
         }
 
@@ -297,10 +304,12 @@ public class MessageProcessingService {
 
             if (isAccept) {
                 log.info("[Pipeline] User accepted human transfer offer → executing transfer");
+                // El motor de reservas guarda por qué ofreció el asesor ("reason":"GRUPO_GRANDE"): el dueño lo ve.
+                String offerReason = offerReason(conversation.getPendingActionData());
                 conversation.setPendingAction(null);
                 conversation.setPendingActionData(null);
                 conversationRepository.save(conversation);
-                String transferMsg = humanTransferService.transferToHuman(conversation, "AI_OFFER_ACCEPTED", content);
+                String transferMsg = humanTransferService.transferToHuman(conversation, offerReason, content);
                 sendAndPersistResponse(conversation, remoteJid, transferMsg, ProcessedBy.SYSTEM, 0, pendingSends);
                 return;
             } else if (isReject) {
@@ -610,6 +619,17 @@ public class MessageProcessingService {
 
         // Cola para envío FUERA de la transacción (sleep + WhatsApp API)
         pendingSends.add(new PendingSend(targetJid, responseText, poll, null, outbound.getId()));
+    }
+
+    private static final java.util.regex.Pattern OFFER_REASON =
+            java.util.regex.Pattern.compile("\"reason\"\\s*:\\s*\"([A-Z_]+)\"");
+
+    static String offerReason(String pendingActionData) {
+        if (pendingActionData != null) {
+            var m = OFFER_REASON.matcher(pendingActionData);
+            if (m.find()) return m.group(1);
+        }
+        return "AI_OFFER_ACCEPTED";
     }
 
     private Map<String, Object> buildMessageEvent(MessageEntity msg, String phone, String name) {

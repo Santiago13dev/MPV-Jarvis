@@ -31,7 +31,10 @@ public class HumanTransferService {
     private final ConversationJpaRepository conversationRepository;
     private final BusinessConfigJpaRepository configRepository;
     private final OpenAIServiceClient openAIClient;
-    private final WhatsAppServiceClient whatsAppClient;
+    private final com.whatsappmvp.application.owner.OwnerRelayService ownerRelay;
+
+    /** Pasado este tiempo desde la última respuesta del bot, el mensaje se trata como conversación nueva. */
+    static final long TIMEOUT_SESSION_SECONDS = 2 * 60 * 60;
 
     // Keywords que trigger transferencia inmediata
     // NOTA: "persona" y "humano" se eliminaron porque causan falsos positivos
@@ -112,7 +115,10 @@ public class HumanTransferService {
         if (lastBotMessage == null) return false;
 
         long secondsSinceLastBot = java.time.Duration.between(lastBotMessage, LocalDateTime.now()).getSeconds();
-        if (secondsSinceLastBot > delaySeconds) {
+        // Solo dentro de una misma conversación: un cliente que vuelve horas o días después no está
+        // "esperando demasiado", es una conversación nueva. Antes se transfería a todo el que regresaba
+        // con una pregunta sin FAQ, y ahora cada transferencia le llega al dueño por WhatsApp.
+        if (secondsSinceLastBot > delaySeconds && secondsSinceLastBot < TIMEOUT_SESSION_SECONDS) {
             log.info("[HumanTransfer] Timeout triggered: {}s since last bot response (limit: {}s)",
                     secondsSinceLastBot, delaySeconds);
             return true;
@@ -151,45 +157,37 @@ public class HumanTransferService {
             case "TIMEOUT" -> "Parece que necesitas más ayuda. Te comunico con un asesor humano. Un momento. 🙋";
             case "AI_OFFER_ACCEPTED" -> "¡Claro! Te comunico con un asesor ahora mismo. Un momento por favor. 🙋";
             case "MIEMBRO_POLICIA" -> "Perfecto, para miembros de la Policía Nacional te atiende directamente un asesor. Un momento por favor. 🙋";
+            case "HORARIO_ESPECIAL" -> "Listo, le paso tu solicitud al encargado para que revise si podemos recibirte en ese horario. "
+                    + "Te escribe por aquí en un momento. 🙋";
             default -> "Un asesor te atenderá muy pronto. Un momento por favor. 🙋";
         };
     }
 
     /**
-     * Notifica al dueño vía WhatsApp cuando un cliente necesita atención humana.
+     * Avisa al dueño por WhatsApp con número de chat y contexto: él responde ahí mismo y el bot le
+     * reenvía la respuesta al cliente (OwnerRelayService). Antes el aviso decía "responde desde el dashboard".
      */
     private void notifyOwner(ConversationEntity conversation, String reason, String lastMessage) {
-        String ownerPhone = configRepository.findFirstByOrderByCreatedAtAsc()
-                .map(BusinessConfigEntity::getAdminPhone)
-                .orElse(null);
-        if (ownerPhone == null || ownerPhone.isBlank()) {
-            log.warn("[HumanTransfer] No admin phone configured in business_config — skipping notification");
-            return;
-        }
-        String customerName = conversation.getContact().getDisplayName() != null
-                ? conversation.getContact().getDisplayName()
-                : conversation.getContact().getPhone();
-
-        String notification = String.format(
-                "⚠️ *CLIENTE NECESITA ATENCIÓN HUMANA*\n\n" +
-                "👤 Cliente: %s\n" +
-                "📱 Teléfono: %s\n" +
-                "💬 Último mensaje: %s\n" +
-                "❓ Razón: %s\n\n" +
-                "Responde desde el dashboard o directamente por WhatsApp.",
-                customerName,
-                conversation.getContact().getPhone(),
-                lastMessage != null ? lastMessage.substring(0, Math.min(100, lastMessage.length())) : "N/A",
-                reason
-        );
-
         try {
-            // Usar el phone del dueño con formato @s.whatsapp.net
-            String ownerJid = ownerPhone.replaceAll("[^0-9]", "") + "@s.whatsapp.net";
-            whatsAppClient.sendText(ownerJid, notification);
-            log.info("[HumanTransfer] Owner notified at {}", ownerPhone);
+            ownerRelay.notifyTransfer(conversation, reasonLabel(reason), lastMessage);
         } catch (Exception e) {
-            log.error("[HumanTransfer] Failed to notify owner at {}: {}", ownerPhone, e.getMessage());
+            // El aviso nunca debe impedir la transferencia
+            log.error("[HumanTransfer] No se pudo avisar al dueño: {}", e.getMessage());
         }
+    }
+
+    static String reasonLabel(String reason) {
+        if (reason == null) return "Necesita atención";
+        return switch (reason) {
+            case "KEYWORD" -> "Pidió hablar con una persona";
+            case "FRUSTRATION" -> "Parece molesto o inconforme";
+            case "TIMEOUT" -> "Lleva rato escribiendo y el bot no lo resolvió";
+            case "AI_OFFER_ACCEPTED" -> "Aceptó hablar con un asesor";
+            case "MIEMBRO_POLICIA" -> "Es de la Policía Nacional: reserva especial";
+            case "HORARIO_ESPECIAL" -> "Quiere reservar en un horario fuera del establecido";
+            case "GRUPO_GRANDE" -> "Grupo grande: requiere atención personal";
+            case "VIP_OCUPADO" -> "Quería el VIP, pero ya está reservado ese día";
+            default -> reason;
+        };
     }
 }

@@ -187,6 +187,18 @@ public class PushNotificationService {
         sendAsync(payload);
     }
 
+    /** Un cliente necesita a una persona: aviso en el panel (además del WhatsApp al dueño). Sin throttle. */
+    public void notifyHandoff(ConversationEntity conversation, String customerName, String reasonLabel) {
+        if (!isEnabled() || conversation == null) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("title", "🙋 " + customerName + " necesita atención");
+        payload.put("body", reasonLabel != null ? reasonLabel : "El bot transfirió el chat a una persona.");
+        payload.put("tag", "handoff-" + conversation.getId());
+        payload.put("url", "/conversations/" + conversation.getId());
+        payload.put("conversationId", conversation.getId().toString());
+        sendAsync(payload);
+    }
+
     /** Envía una notificación de prueba. Devuelve cuántos dispositivos la recibieron. */
     public int sendTest() {
         if (!isEnabled()) return 0;

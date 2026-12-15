@@ -24,6 +24,7 @@ public class WebhookController {
 
     private final MessageProcessingService messageProcessingService;
     private final com.whatsappmvp.application.service.PerContactTaskQueue taskQueue;
+    private final com.whatsappmvp.application.owner.OwnerRelayService ownerRelay;
     private final WhatsappSessionJpaRepository sessionRepository;
     private final WebSocketEventPublisher wsPublisher;
     private final PushNotificationService pushNotificationService;
@@ -49,6 +50,14 @@ public class WebhookController {
         }
 
         final MessageType finalType = type;
+
+        // El dueño escribe desde su celular: no es un cliente. Sus mensajes son respuestas para los
+        // clientes que atiende o comandos (#fin, #hoy...). Ver OwnerRelayService.
+        if (ownerRelay.isOwner(req.getPhone(), req.getSenderPhone())) {
+            taskQueue.submit("owner", () -> ownerRelay.handleOwnerMessage(
+                    req.getRemoteJid(), req.getContent(), req.getQuotedText(), req.getWaMessageId(), finalType));
+            return ResponseEntity.ok().build();
+        }
 
         // Fila por contacto: responde rápido al servicio de WhatsApp y procesa los mensajes de cada
         // cliente en orden, uno a la vez (ver PerContactTaskQueue).

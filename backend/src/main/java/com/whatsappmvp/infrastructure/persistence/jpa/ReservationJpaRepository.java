@@ -81,6 +81,12 @@ public interface ReservationJpaRepository
     List<ReservationEntity> findExpiredHolds(@Param("statuses") Collection<ReservationStatus> statuses,
                                              @Param("now") LocalDateTime now);
 
+    /** Reservas de un día en ciertos estados, por hora: resumen del dueño (#hoy) y recordatorios. */
+    @Query("SELECT r FROM ReservationEntity r WHERE r.slotDate = :date AND r.status IN :statuses " +
+           "ORDER BY r.slotTime, r.reservationNumber")
+    List<ReservationEntity> findByDateAndStatuses(@Param("date") LocalDate date,
+                                                  @Param("statuses") Collection<ReservationStatus> statuses);
+
     // ── Estadísticas del dashboard ────────────────────────────────────────
     @Query("SELECT COUNT(r) FROM ReservationEntity r WHERE r.slotDate = :date AND r.status IN :statuses")
     long countByDate(@Param("date") LocalDate date, @Param("statuses") Collection<ReservationStatus> statuses);

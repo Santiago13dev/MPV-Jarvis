@@ -17,7 +17,8 @@ const logger = pino({
 });
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
+// 15 MB: un comprobante de 8 MB en base64 pesa ~11 MB (POST /messages/send/media)
+app.use(express.json({ limit: '15mb' }));
 // Twilio envía los webhooks como application/x-www-form-urlencoded
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 

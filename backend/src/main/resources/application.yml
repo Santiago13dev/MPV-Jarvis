@@ -85,6 +85,16 @@ app:
     timezone: ${RESERVATIONS_TIMEZONE:America/Bogota}
     expiration-interval-ms: ${RESERVATIONS_EXPIRATION_INTERVAL_MS:60000}
 
+  # ── Recordatorio al cliente el día anterior (OwnerScheduledJobs) ───────────
+  reminders:
+    enabled: ${REMINDERS_ENABLED:true}
+    from-hour: ${REMINDERS_FROM_HOUR:10}
+    until-hour: ${REMINDERS_UNTIL_HOUR:20}
+
+  # ── Resumen de la mañana al dueño por WhatsApp ─────────────────────────────
+  owner:
+    morning-summary-cron: ${OWNER_MORNING_SUMMARY_CRON:0 30 7 * * *}
+
   # ── Upload ──────────────────────────────────────────────────────────────────
   uploads:
     base-path: ${UPLOADS_PATH:/app/uploads}

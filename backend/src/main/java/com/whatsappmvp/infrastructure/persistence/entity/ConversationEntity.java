@@ -52,6 +52,10 @@ public class ConversationEntity {
     @Column(name = "remote_jid", length = 100)
     private String remoteJid;
 
+    /** Número corto y estable ("Chat #12") que ve el dueño en WhatsApp al atender este chat (V36). */
+    @Column(name = "handoff_number")
+    private Integer handoffNumber;
+
     @Column(name = "is_deleted")
     @Builder.Default
     private Boolean isDeleted = false;

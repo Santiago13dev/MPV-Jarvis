@@ -18,6 +18,12 @@ public record ReservationNotificationEvent(UUID reservationId, Type type, String
         /** Llegó un comprobante → avisar al administrador. */
         RECEIPT_RECEIVED,
         /** Un administrador canceló la reserva → avisar al cliente. */
-        CANCELLED_BY_ADMIN
+        CANCELLED_BY_ADMIN,
+        /** Un cliente hizo una reserva por WhatsApp → copia al dueño. */
+        CREATED_BY_CUSTOMER,
+        /** Un cliente cambió su reserva → aviso al dueño. */
+        MODIFIED_BY_CUSTOMER,
+        /** Un cliente canceló su reserva → aviso al dueño. */
+        CANCELLED_BY_CUSTOMER
     }
 }

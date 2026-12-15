@@ -8,6 +8,12 @@ public class WebhookMessageRequest {
     private String phone;
     private String remoteJid;
     private String displayName;
+
+    /** Número real del remitente cuando WhatsApp lo oculta (JID @lid). Sirve para reconocer al dueño. */
+    private String senderPhone;
+
+    /** Texto del mensaje que el remitente está respondiendo (deslizar → responder). */
+    private String quotedText;
     private String content;
     private String messageType;
     private String timestamp;

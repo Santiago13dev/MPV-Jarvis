@@ -317,7 +317,10 @@ public class ReservationConversationService {
         // "Más de 11" o "1 a 5 personas" son respuestas a la pregunta de personas que el extractor
         // no parsea como número: deben ir al motor, no al recordatorio/IA (que alucinaba VIP).
         boolean partyPollAnswer = isPartyPollAnswer(d, text);
-        if (x.isEmpty() && !awaitingSurvey && !partyPollAnswer) {
+        // "ninguno" tras ofrecerle los horarios por pedir una hora por fuera: va al motor (pasa al dueño)
+        boolean offHoursAnswer = A_TIME.equals(d.getAwaiting()) && d.getOffHoursAttempts() != null
+                && d.getOffHoursAttempts() >= 1 && TextNormalizer.normalize(text).contains("ninguno");
+        if (x.isEmpty() && !awaitingSurvey && !partyPollAnswer && !offHoursAnswer) {
             return Result.question(reminder(d));
         }
         if (awaitingSurvey && text != null && text.contains("?")) {
@@ -457,6 +460,11 @@ public class ReservationConversationService {
                 && !A_TIME_ANY.equals(prev) && !A_DATE.equals(prev))) {
             return discardCreate(d);
         }
+        // Ya le ofrecimos los horarios tras pedir una hora por fuera y dice que ninguno le sirve
+        if (A_TIME.equals(prev) && d.getOffHoursAttempts() != null && d.getOffHoursAttempts() >= 1
+                && (x.no() || TextNormalizer.normalize(text).contains("ninguno"))) {
+            return offHoursToOwner(d, conv, text);
+        }
         if (x.no() && !surveyAnswer) {
             return ask(d, prev, "Entendido. Dime qué día u horario te funciona mejor, "
                     + "o escribe *cancelar* si prefieres dejarlo así.");
@@ -481,7 +489,7 @@ public class ReservationConversationService {
         }
         int maxParty = s.getMaxPartySize() != null ? s.getMaxPartySize() : 0;
         if (maxParty > 0 && d.getPartySize() != null && d.getPartySize() > maxParty) {
-            return handToHuman(d, conv, msg.partyTooLarge(maxParty));
+            return handToHuman(d, conv, msg.partyTooLarge(maxParty), "GRUPO_GRANDE");
         }
 
         // Primera pregunta de toda reserva: ¿persona natural o miembro de la Policía Nacional?
@@ -530,7 +538,19 @@ public class ReservationConversationService {
         RequestCheck c = availability.check(d.getSlotDate(), d.getSlotTime(), type, d.getPartySize(), null,
                 d.getCelebrationType(), d.getHonorees());
         if (!c.available()) {
+            LocalTime asked = d.getSlotTime();
             d.setSlotTime(null);
+            // Hora por fuera del horario de reservas (ej. 6 PM): se ofrecen los horarios y, si insiste
+            // con una hora por fuera, lo atiende el dueño para revisar si es posible.
+            if (c.reason() == Reason.INVALID_SLOT && asked != null) {
+                int tries = d.getOffHoursAttempts() != null ? d.getOffHoursAttempts() : 0;
+                if (tries >= 1) {
+                    return offHoursToOwner(d, conv, text);
+                }
+                d.setOffHoursAttempts(tries + 1);
+                d.setOfferedTimes(c.alternatives().isEmpty() ? null : csv(c.alternatives()));
+                return ask(d, A_TIME, msg.offHours(asked));
+            }
             if (c.alternatives().isEmpty()) {
                 d.setSlotDate(null);
                 d.setOfferedTimes(null);
@@ -770,10 +790,10 @@ public class ReservationConversationService {
             return ask(d, A_PARTY, msg.reasonText(c));
         }
         if (reason == Reason.PARTY_TOO_LARGE) {
-            return handToHuman(d, conv, msg.reasonText(c));
+            return handToHuman(d, conv, msg.reasonText(c), "GRUPO_GRANDE");
         }
         if (reason == Reason.VIP_TAKEN) {
-            return handToHuman(d, conv, msg.vipTakenForDay(date));
+            return handToHuman(d, conv, msg.vipTakenForDay(date), "VIP_OCUPADO");
         }
         if (reason == Reason.VIP_CAPACITY_EXCEEDED) {
             return ask(d, A_TYPE, msg.reasonText(c),
@@ -845,11 +865,26 @@ public class ReservationConversationService {
         return Result.reply(msg.draftDiscarded());
     }
 
+    /** Horario especial: lo atiende el dueño directamente (el aviso le llega por WhatsApp con el contexto). */
+    private Result offHoursToOwner(ReservationDraftEntity d, ConversationEntity conv, String text) {
+        deleteDraft(d);
+        return Result.reply(humanTransferService.transferToHuman(conv, "HORARIO_ESPECIAL", text));
+    }
+
     /** Pasa la conversación al flujo existente de transferencia a asesor (paso HUMAN_TRANSFER_OFFERED). */
     private Result handToHuman(ReservationDraftEntity d, ConversationEntity conv, String text) {
+        return handToHuman(d, conv, text, null);
+    }
+
+    /**
+     * @param reason código que verá el dueño en el aviso si el cliente acepta (GRUPO_GRANDE, VIP_OCUPADO,
+     *               HORARIO_ESPECIAL…). Se guarda en pending_action_data y lo lee el pipeline al aceptar.
+     */
+    private Result handToHuman(ReservationDraftEntity d, ConversationEntity conv, String text, String reason) {
         deleteDraft(d);
         conv.setPendingAction(HUMAN_OFFER_ACTION);
-        conv.setPendingActionData("{\"offer\":true}");
+        conv.setPendingActionData(reason == null ? "{\"offer\":true}"
+                : "{\"offer\":true,\"reason\":\"" + reason + "\"}");
         conversationRepository.save(conv);
         return Result.reply(text);
     }
@@ -1017,7 +1052,7 @@ public class ReservationConversationService {
                 target.getCelebrationType(), target.getHonorees());
         if (!c.available()) {
             if (c.reason() == Reason.VIP_TAKEN) {
-                return handToHuman(d, conv, msg.vipTakenForDay(nd));
+                return handToHuman(d, conv, msg.vipTakenForDay(nd), "VIP_OCUPADO");
             }
             boolean dateLevel = c.reason() == Reason.CLOSED_DAY || c.reason() == Reason.PAST_DATE
                     || (c.reason() == Reason.BLOCKED && calendar.isDateBlocked(nd));
