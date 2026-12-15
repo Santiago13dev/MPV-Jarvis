@@ -1,0 +1,120 @@
+# Guía de despliegue — Bendito Chicharrón
+
+Guía corta para quien tenga acceso al servidor (VPS de Hostinger, carpeta `/opt/MPV-Jarvis`).
+Sirve para llevar a producción los cambios que ya están en la rama `master` de GitHub.
+
+> ⛔ **Nunca** ejecutes `docker compose down -v` ni `docker compose -f docker-compose.prod.yml down -v`.
+> Esa `-v` borra la base de datos completa (reservas, FAQs, configuración). Ya pasó una vez.
+
+---
+
+## 1. Entrar al servidor
+
+Desde la terminal de tu computador (o la terminal web de Hostinger):
+
+```bash
+ssh root@IP_DEL_SERVIDOR
+cd /opt/MPV-Jarvis
+```
+
+## 2. Revisar el `.env` (solo la primera vez después de esta actualización)
+
+Desde esta versión el backend **se niega a arrancar** si el `.env` tiene claves de ejemplo
+(por seguridad: con esas claves cualquiera podía entrar al panel). Abre el archivo:
+
+```bash
+nano .env
+```
+
+Revisa estas líneas:
+
+| Variable | Qué debe tener |
+|---|---|
+| `JWT_SECRET` | Una clave larga y aleatoria (64 caracteres o más) |
+| `WA_WEBHOOK_SECRET` | Otra clave aleatoria (24 caracteres o más) |
+| `POSTGRES_PASSWORD` | **No la cambies** si la base ya existe: Postgres guarda la contraseña de cuando se creó |
+| `ADMIN_EMAIL` | El correo con el que entran al panel (no `admin@example.com` ni `tu@email.com`) |
+| `ADMIN_PASSWORD` | La contraseña del panel, 12 caracteres o más |
+| `GROQ_API_KEY` | La llave de Groq (la que ya está funcionando) |
+| `AI_MODEL` | `openai/gpt-oss-20b` (los modelos `llama3-…` y `llama-3.1-8b-instant` ya no existen en Groq) |
+
+Para generar una clave aleatoria:
+
+```bash
+openssl rand -base64 48
+```
+
+Guarda con `Ctrl+O`, `Enter` y sal con `Ctrl+X`.
+
+**Qué pasa al cambiar cada una:**
+
+- `JWT_SECRET`: todos los que tengan el panel abierto tendrán que volver a iniciar sesión. Nada más.
+- `WA_WEBHOOK_SECRET`: no pasa nada visible (se usa entre el servicio de WhatsApp y el backend,
+  y los dos la leen del mismo `.env`).
+- `ADMIN_PASSWORD`: al arrancar, el backend actualiza la contraseña del usuario administrador.
+- `ADMIN_EMAIL`: si lo cambias, se crea un usuario administrador **nuevo**; el anterior sigue existiendo.
+  Si el correo actual ya es real, déjalo igual.
+
+## 3. Desplegar
+
+```bash
+bash scripts/deploy.sh
+```
+
+El script hace todo en orden y se detiene si algo está mal:
+
+1. **Revisa el `.env`.** Si hay un valor de ejemplo, avisa cuál y **no toca nada**: el bot sigue
+   funcionando con la versión anterior. Corrige el `.env` y vuelve a correr el script.
+2. **Saca un backup** de toda la base en `/root/backups/whatsapp-mvp/backup_FECHA.sql.gz`
+   y una copia de las FAQs en `faqs_FECHA.csv` (se abre en Excel). Guarda los últimos 10.
+3. Descarga los cambios de GitHub y **reconstruye** (el bot sigue atendiendo mientras tanto).
+4. Reinicia con la versión nueva y **espera hasta 3 minutos** a que el backend quede sano.
+
+Si todo sale bien, termina con `✅ Despliegue completado: backend sano.`
+
+Si dice `❌ El backend no quedó sano`, muestra las líneas del error. La causa más común es el `.env`:
+corrígelo y vuelve a correr `bash scripts/deploy.sh`. Los datos no se pierden.
+
+## 4. Probar que todo funciona (5 minutos)
+
+1. **Panel:** entra a https://benditochicharron.tech con el correo y la contraseña del `.env`.
+   En la sección de WhatsApp el estado debe decir **CONNECTED**. No hace falta escanear el QR de nuevo:
+   la sesión se conserva entre despliegues.
+2. **Bot:** desde un celular que no sea el del restaurante, escribe al WhatsApp del restaurante:
+   - `hola` → debe llegar el saludo y luego la ubicación.
+   - `¿tienen wifi?` → debe responder la pregunta frecuente.
+   - `quiero reservar para 4` → debe preguntar si es persona natural o de la Policía.
+     Puedes cancelar escribiendo `cancelar`.
+3. **Panel en vivo:** con el panel abierto, los mensajes de esa prueba deben aparecer solos, sin recargar.
+
+Si el bot no responde:
+
+```bash
+docker logs wamvp_backend --tail 50
+docker logs wamvp_whatsapp --tail 30
+```
+
+Si el estado de WhatsApp no es CONNECTED, primero prueba `docker restart wamvp_whatsapp`
+(reconecta sin pedir QR). Solo si dice que hay que escanear, escanéalo desde **el celular del restaurante**:
+WhatsApp → Dispositivos vinculados → Vincular un dispositivo.
+
+## 5. Si algo sale muy mal: volver al backup
+
+```bash
+bash scripts/restore-db.sh
+```
+
+Muestra los backups disponibles, pide el nombre del archivo y confirma antes de reemplazar la base.
+Úsalo solo si se perdieron o dañaron datos; un error de arranque se arregla corrigiendo el `.env`.
+
+## Qué trae esta actualización
+
+- **Seguridad:** el canal en vivo del panel exige iniciar sesión (antes cualquiera podía ver los mensajes
+  de los clientes y el QR de WhatsApp); máximo 5 intentos de login por correo cada 15 minutos;
+  el backend no arranca con claves de ejemplo.
+- **Velocidad:** los mensajes de cada cliente se procesan en orden y las respuestas a distintos clientes
+  ya no hacen fila entre sí.
+- **IA:** modelo `openai/gpt-oss-20b` por defecto.
+- **Pruebas automáticas:** 112 pruebas corren en GitHub en cada cambio (ver la pestaña *Actions*).
+- **Despliegue:** este script revisa el `.env` antes de apagar nada, exporta las FAQs y confirma que
+  el backend quedó sano.

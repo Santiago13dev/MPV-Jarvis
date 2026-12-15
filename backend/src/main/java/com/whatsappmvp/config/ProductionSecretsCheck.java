@@ -35,7 +35,10 @@ public class ProductionSecretsCheck {
             "CAMBIA_ESTO_por_una_cadena_aleatoria_de_al_menos_64_caracteres",
             "miNegocioWhatsappMVP2026SecretoSuperLargoYAleatorioParaJWT123456789",
             "tu_password_seguro",
-            "CAMBIA_ESTO_por_una_contraseña_segura");
+            "CAMBIA_ESTO_por_una_contraseña_segura",
+            "ACA_TU_SECRET_WEBHOOK",
+            "ACA_TU_PASSWORD_SEGURO",
+            "tu@email.com");
 
     private final AppProperties props;
 

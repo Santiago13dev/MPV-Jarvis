@@ -88,6 +88,15 @@ Pipeline order (two phases: DB work under per-phone lock, external calls outside
 15. **9**: AI fallback (OpenAI/Groq)
 
 Key: the reservation engine and FAQs/keywords run **24/7**. The old business-hours gate (step 8) is commented out — AI works 24/7 too. Message sending happens OUTSIDE the lock with a configurable human delay (`app.outbound.delay-min-ms` / `delay-max-ms`, default 5-10s; local `.env` uses 0-200ms) and max 3 concurrent sends.
+The human delay runs **before** taking the global send slot (`RateLimitService.acquireOutbound`), so the
+slot is held only during the HTTP call; before 2026-12-14 the 5–10 s wait happened inside the slot and the
+whole bot was capped at ~24 replies/min.
+
+**Concurrency (2026-12-14)**: `WebhookController` no longer spawns a `new Thread` per message. It calls
+`PerContactTaskQueue.submit(phone, task)`: a fixed pool of 32 threads with one chained `CompletableFuture`
+per contact, so messages from the same customer are processed strictly in order and different customers
+run in parallel. The per-phone lock in `MessageProcessingService` is kept (no longer removed in `finally`,
+which caused a race where two threads got different locks for the same phone).
 
 ### @lid JID Fix
 - `sendAndPersistResponse()` now uses `remoteJid` (full JID) instead of `phone + @s.whatsapp.net`
@@ -244,6 +253,9 @@ docker logs wamvp_whatsapp --tail 20
 - `V12__one_vip_per_day.sql` — reemplaza el índice único VIP por franja por uno por día (el VIP es un solo
   espacio físico). Si ya hubiera VIP activos duplicados el mismo día, omite el índice único para no romper
   el despliegue; la aplicación los sigue bloqueando con un lock por día.
+- `V13__celebration_and_business_rules.sql` — encuesta de celebración (motivo, homenajeados, decoración) y
+  reglas de negocio; `V14` textos del saludo/FAQs; `V15__draft_survey_attempts.sql` — contador de la salida
+  de emergencia de la encuesta.
 - `V16`–`V20` — textos de medios de pago (solo Llave/Nequi/transferencia para reservas, efectivo sí en el
   restaurante), saludo cálido (V18) y FAQ de "pago de reserva en efectivo" (V20).
 - `V21__add_identity_and_common_faqs.sql` — 15 FAQs nuevas: identidad ("no somos el restaurante del
@@ -259,6 +271,13 @@ docker logs wamvp_whatsapp --tail 20
   celebración deja de re-preguntar fecha/hora/personas.
 - `V25__events_faq_keyword_fix.sql` — quita la keyword suelta "privado" de "¿Hacen eventos privados?"
   (matcheaba "reserva vip privado" y anteponía la FAQ de eventos a la pregunta de cuántas personas).
+- `V26`–`V31` — FAQs: parqueadero gratis y no se permite licor externo (V26), ajustes de matching (V27/V28),
+  "cómo funciona la reserva" (V29), número de Llave (V30), no hay servicio de acompañantes (V31).
+- `V32__closing_hours_availability.sql` — hora de cierre / "hasta agotar existencias" en disponibilidad y
+  textos; reservas normales solo **sábados y lunes festivos** (VIP también domingos).
+- `V33__reservation_person_type.sql` — primera pregunta de toda reserva: **persona natural o Policía Nacional**.
+- `V34__advisor_phone.sql` — teléfono del asesor para las transferencias a humano.
+- `V35__push_subscriptions.sql` — suscripciones Web Push del dashboard (última migración).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -279,7 +298,7 @@ docker logs wamvp_whatsapp --tail 20
   No restaurarlo en la demo.
 - `backend/scripts/seed-faqs.js` y `seed-restaurant.sql` son semillas parciales (16/19), no las 73.
 - Las 73 exactas de producción no están versionadas. Para recuperarlas, con el VPS accesible (a hoy
-  `147.93.58.156` responde en 22/80/443, pero la app está caída y nginx muestra la página por defecto):
+  — nota vieja: la IP `147.93.58.156` era del servidor anterior; el actual es `187.4.214.2`):
   ```bash
   cd /opt/MPV-Jarvis
   # SOLO Postgres; NUNCA `down -v`
@@ -331,7 +350,7 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ConversationEntity.java` — Has `pendingAction`, `pendingActionData`
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ReservationEntity.java` — Reservation model
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
-- `backend/src/main/resources/db/migration/V25__events_faq_keyword_fix.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V35__push_subscriptions.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -343,28 +362,34 @@ docker logs wamvp_whatsapp --tail 20
 - `frontend/angular.json` — Budget: `anyComponentStyle` warning 6kb / error 8kb
 
 ### Tests (backend only)
-- `backend/src/test/java/com/whatsappmvp/application/reservation/` — unit tests puros (JUnit 5, sin Spring):
-  `DateExpressionResolverTest` (9), `TimeExpressionResolverTest` (6), `ReservationIntentExtractorTest` (20),
-  `ReservationPricingAndStatusTest` (6), `ColombianHolidaysTest` (5, festivos fijos/Ley Emiliani/Semana Santa)
-  y `ReservationCalendarServiceTest` (3, lunes festivos vs. lunes normales) = 49 tests
-- `backend/src/test/java/com/whatsappmvp/application/service/FaqMatchingServiceTest` (7, Mockito puro) —
-  scoring de FAQs: plural/singular con límite de palabra, atajo de palabras ≤3, umbral del side-FAQ y
-  keywords multi-palabra (no deben matchear por el prefijo de la primera palabra)
-- `backend/src/test/java/com/whatsappmvp/integration/` — `PostgresTestBase` (Testcontainers `postgres:15-alpine`,
-  Flyway V1..V12, se omite si no hay Docker), `ReservationServiceIntegrationTest` (23, incluye lunes festivo)
-  y `ReservationConversationIntegrationTest` (5, `@SpringBootTest`) = 28 tests
-- Ejecutar: `mvn test` en `backend/` (las de integración requieren Docker).
-  En macOS con Docker Desktop, Testcontainers puede quedar skipped por el socket
-  (`~/.docker/run/docker.sock`); en ese caso correr las baterías E2E que usan la BD real.
-  Total actual: **56 unit en verde**; 28 de integración compilan y quedan skipped en este entorno.
+
+**Total: 112 tests, all green in CI (0 skipped).** CI = `.github/workflows/ci.yml`, runs on every push and PR:
+backend `mvn -B -ntp test` (Java 17), dashboard `ng build --configuration production`, and the WhatsApp
+service (`npm ci`, `node --check`, `npm audit --audit-level=high`). Check it in GitHub → *Actions*.
+
+- `application/reservation/` — unit tests puros (JUnit 5, sin Spring): `DateExpressionResolverTest`,
+  `TimeExpressionResolverTest`, `ReservationIntentExtractorTest`, `ReservationPricingAndStatusTest`,
+  `ColombianHolidaysTest`, `ReservationCalendarServiceTest`
+- `application/service/FaqMatchingServiceTest` (7, Mockito) — scoring de FAQs
+- `application/service/MessageProcessingServiceTest` (9, Mockito, sin BD) — pipeline: duplicados, evento
+  vacío, contacto bloqueado, `HUMAN_TAKEOVER` (guarda y calla), spam (un aviso), palabra de asesor con
+  borrador abierto, ubicación (texto y luego pin), envío fallido → `FAILED`, saludo + WebSocket + push
+- `application/service/PerContactTaskQueueTest` (3) — orden por contacto, paralelo entre contactos, errores aislados
+- `infrastructure/security/WebSocketAuthInterceptorTest` (4), `LoginAttemptServiceTest` (3),
+  `config/ProductionSecretsCheckTest` (3)
+- `integration/` — `PostgresTestBase` (Testcontainers `postgres:15-alpine`, todas las migraciones),
+  `ReservationServiceIntegrationTest` (23) y `ReservationConversationIntegrationTest` (5, `@SpringBootTest`) = 28.
+  **Testcontainers está fijado en 1.21.4** (`testcontainers.version` en el pom): Docker 29 exige la API ≥1.40
+  y la versión que traía Spring Boot 3.2.1 pedía la 1.32, así que estas 28 se saltaban en silencio
+  ("client version 1.32 is too old"). Si vuelven a salir *skipped*, revisar eso primero.
+  Las pruebas de conversación responden las preguntas de apertura (persona natural → reserva normal) y la
+  encuesta ("Solo guardar el espacio"); si se agrega otra pregunta al flujo hay que actualizarlas.
+- Ejecutar local: `mvn test` en `backend/` (las de integración requieren Docker).
 - Baterías locales (backend + BD Docker):
-  - `python3 scripts/test_reservation_full.py` → **181/181** (incluye la encuesta de celebración, la reserva
-    gratis sin celebración y el rescate de la encuesta). El script responde solo la encuesta
-    (`auto_survey()`) porque los guiones son anteriores a V13; la sección VIP la desactiva (`AUTO_CELEBRATION = "no"`)
-    para validar el precio base del espacio.
+  - `python3 scripts/test_reservation_full.py` → **181/181**
   - `python3 scripts/test_dashboard_config.py` → **46/46**
   - `python3 scripts/test_ai_cases.py` → **17/17** (requiere `GROQ_API_KEY` en `.env`)
-- Sin CI. Frontend sin setup de tests (no hay target `ng test` ni specs). Sin tests de controllers REST ni del pipeline `MessageProcessingService`.
+- Frontend sin setup de tests (no hay target `ng test` ni specs). Sin tests de controllers REST.
 
 ---
 
@@ -482,14 +507,38 @@ bash scripts/dev-stop.sh
 
 ---
 
+## Seguridad (2026-12-14)
+
+- **WebSocket autenticado**: `WebSocketAuthInterceptor` (registrado en `WebSocketConfig`) exige
+  `Authorization: Bearer <JWT>` en el `CONNECT` de STOMP; `SUBSCRIBE`/`SEND` sin usuario → rechazado.
+  Antes `/ws` era público: cualquiera podía suscribirse a `/topic/messages` (todos los chats) y a
+  `/topic/session` (el **QR de WhatsApp** = tomar el número del restaurante).
+- **El QR ya no viaja por WebSocket**: `WebhookController` publica `session-status` sin `qrCode` (con
+  `hasQr: true`); el dashboard pide el QR a `GET /api/whatsapp/qr`, que requiere JWT.
+- **Límite de login** (`LoginAttemptService`): 5 fallos por correo o 20 por IP en 15 min → HTTP 429
+  "Demasiados intentos". La IP sale de `X-Real-IP` (la pone nginx).
+- **Claves obligatorias en producción** (`ProductionSecretsCheck`, perfil `prod`): el backend no arranca si
+  `JWT_SECRET`, `WA_WEBHOOK_SECRET` o `ADMIN_PASSWORD` están vacíos o con un valor de ejemplo, o si
+  `ADMIN_EMAIL` es de ejemplo. Si son solo cortos, deja un `ERROR` en el log. `docker-compose.prod.yml`
+  además exige esas variables (`${VAR:?…}`). `scripts/deploy.sh` revisa lo mismo **antes** de tocar nada.
+- `whatsapp-service`: `ws` 8.23.2 (advisory alto). No usar `npm audit fix` a ciegas: reescribe el lockfile
+  y quita los campos `libc`.
+- Pendiente: el repositorio es **público** y expone la IP del VPS, el número del bot y
+  `propuesta-alexandra-ariza.html`; conviene pasarlo a privado (solo el dueño, Santiago13dev). Angular 17
+  está fuera de soporte (actualizar fuera de este ciclo).
+
+---
+
 ## Production Deployment (VPS Hostinger)
+
+**Guía paso a paso para quien maneje el servidor: [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).**
 
 ### Scripts disponibles (`scripts/`)
 
 | Script | Descripción |
 |--------|-------------|
-| `backup-db.sh` | Crea backup de PostgreSQL antes de cada despliegue |
-| `deploy.sh` | Despliegue seguro: backup → git pull → rebuild → restart |
+| `backup-db.sh` | Backup de PostgreSQL + `faqs_FECHA.csv` en `/root/backups/whatsapp-mvp` (guarda 10) |
+| `deploy.sh` | Despliegue seguro: revisa `.env` → backup (+ FAQs en CSV) → git pull → build → restart → espera backend sano |
 | `restore-db.sh` | Restaura base de datos desde backup |
 
 ### Despliegue en VPS
@@ -515,11 +564,9 @@ bash scripts/deploy.sh
 - **SSH**: llave `~/.ssh/fresquitox_deploy` instalada en el VPS (root).
 
 ```bash
-# Actualizar el VPS tras un push
+# Actualizar el VPS tras un push (siempre con deploy.sh: hace backup y revisa el .env)
 ssh -i ~/.ssh/fresquitox_deploy root@187.4.214.2
-cd /opt/MPV-Jarvis && git pull
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml restart backend   # si hay migraciones nuevas
+cd /opt/MPV-Jarvis && bash scripts/deploy.sh
 ```
 
 ### Archivos de producción
@@ -560,7 +607,7 @@ docker compose -f docker-compose.prod.yml down -v
 ## Pending / Future Work
 
 - [x] Verify reservation flow end-to-end (test "reservar" → "SI" → data)
-- [x] 84 tests del motor de reservas (56 unit + 28 Testcontainers; los 28 de integración quedan skipped en macOS)
+- [x] 84 tests del motor de reservas (56 unit + 28 Testcontainers; desde 2026-12-14 corren en CI)
 - [x] Hardening E2E del motor de reservas: ~90 mensajes de cliente, 10 bugs corregidos (ver
       "Reservation Engine — Hardening E2E")
 - [x] **Lunes festivos (2026-10-19)**: calendario colombiano (`ColombianHolidays`), configuración
@@ -576,13 +623,15 @@ docker compose -f docker-compose.prod.yml down -v
       “FAQs: backup local vs. 73 de producción”). Mientras tanto, el set local cubre los temas oficiales.
 - [ ] Limpiar 6 filas legacy de FAQs con pregunta distinta (mismo tema, prioridad baja) cuando se
       reemplace el set local por el dump de producción.
-- [ ] **Commit pendiente** (fix VIP + delay configurable + proxy nginx + tooling local `dev-*.sh` +
-      fix FAQs/matcher + V10 + lunes festivos/V11 + VIP único por día/V12; ver `git status`)
 - [ ] `GROQ_API_KEY` en local si la demo se hace sin VPS (si no, la IA contesta el fallback genérico)
 - [ ] Tie-break de FAQs con score empatado ("descuento" vs "cumpleaños")
-- [ ] Tests for REST controllers (`ReservationController`, `ReservationConfigController`) and `MessageProcessingService`
+- [x] Tests del pipeline `MessageProcessingService` (9) — 2026-12-14
+- [ ] Tests for REST controllers (`ReservationController`, `ReservationConfigController`)
 - [ ] Frontend test setup (karma/jasmine) + specs for `reservations.component.ts`
-- [ ] CI so `mvn test` runs on every push
+- [x] CI (`.github/workflows/ci.yml`): backend + dashboard + servicio de WhatsApp en cada push/PR — 2026-12-14
+- [x] Seguridad: WebSocket con JWT, QR fuera del WebSocket, límite de login, claves obligatorias — 2026-12-14
+- [ ] Desplegar en el VPS la versión del 2026-12-14 (`docs/DESPLIEGUE.md`) y respaldar las 73 FAQs (CSV)
+- [ ] Repositorio privado (lo decide el dueño) y actualizar Angular 17 (fuera de soporte)
 - [ ] Business hours configuration in DB — check `business_hours` table rows
 - [ ] WhatsApp connection stability (440/408 errors on reconnect)
 - [ ] Rate limit tuning
@@ -595,6 +644,7 @@ docker compose -f docker-compose.prod.yml down -v
 
 - **Type**: Restaurante colombiano, chicharrón y comida tradicional
 - **Horario**: Sábados y domingos 11:30 AM hasta agotar existencias + lunes festivos
+- **Reservas normales**: solo sábados y lunes festivos (VIP: sábados, domingos y lunes festivos)
 - **Reservas**: Horarios sugeridos 11:10 AM, 12:00 PM, 12:30 PM, 1:00 PM
 - **Datos para reserva**: Nombre, fecha, personas, motivo, homenajeado, hora
 - **Decoración**: $40.000 COP
@@ -709,7 +759,5 @@ If you see repeated 440/515/401 errors:
 
 ```bash
 cd /opt/MPV-Jarvis
-git pull
-docker compose -f docker-compose.prod.yml build --no-cache whatsapp-service backend
-docker compose -f docker-compose.prod.yml up -d whatsapp-service backend
+bash scripts/deploy.sh   # backup + revisión del .env + espera a que el backend quede sano
 ```
