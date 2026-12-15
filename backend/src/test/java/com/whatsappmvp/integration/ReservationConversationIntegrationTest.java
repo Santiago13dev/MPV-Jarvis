@@ -197,7 +197,9 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(41);
         String dateText = "el " + saturday.getDayOfMonth() + " de " + MONTHS[saturday.getMonthValue() - 1];
         answerOpeningQuestions(conv, phone, say(conv, phone, "quiero reservar para 4", "g-1"), "g-1");
-        assertThat(say(conv, phone, dateText, "g-2").text()).contains("tengo disponibilidad");
+        Result slots = say(conv, phone, dateText, "g-2");
+        assertThat(slots.text()).contains("tengo disponibilidad").contains("Otro horario");
+        assertThat(slots.poll().options()).contains("Otro horario 🙋");
 
         // "hola" a mitad de la reserva: saluda y retoma (antes caía en la IA)
         Result hello = say(conv, phone, "hola", "g-3");
@@ -205,7 +207,7 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         assertThat(hello.text()).startsWith("¡Hola!").contains("¿A qué hora");
 
         // "otra hora": le pide la hora que necesita (antes caía en la IA)
-        Result other = say(conv, phone, "otra hora", "g-4");
+        Result other = say(conv, phone, "Otro horario 🙋", "g-4");
         assertThat(other.kind()).isEqualTo(Kind.REPLY);
         assertThat(other.text()).contains("¿A qué hora te gustaría?").contains("encargado");
 

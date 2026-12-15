@@ -835,11 +835,11 @@ public class ReservationConversationService {
         }
         List<LocalTime> shown = limit(slots);
         d.setOfferedTimes(csv(shown));
-        List<String> options = shown.stream().map(msg::time).toList();
+        List<String> options = new java.util.ArrayList<>(shown.stream().map(msg::time).toList());
         String text = msg.offerSlots(date, party, type, shown);
-        return options.size() >= 2
-                ? ask(d, A_TIME, text, poll("¿A qué hora?", options))
-                : ask(d, A_TIME, text);
+        // Última opción: otra hora → el encargado revisa si es posible
+        options.add(ReservationMessages.OTHER_TIME_OPTION);
+        return ask(d, A_TIME, text, poll("¿A qué hora?", options));
     }
 
     private Result createReservation(ReservationDraftEntity d, ConversationEntity conv, String phone,
@@ -1261,7 +1261,7 @@ public class ReservationConversationService {
     static boolean wantsAnotherTime(String text) {
         if (text == null) return false;
         String n = TextNormalizer.normalize(text);
-        return n.matches(".*\\b(otra hora|otro horario|otra franja|otro turno|mas tarde|mas temprano|en la noche|"
+        return n.matches(".*\\b(otra hora|otro horario|otra hora diferente|otra franja|otro turno|mas tarde|mas temprano|en la noche|"
                 + "por la noche|en la tarde|ninguna (me|nos) sirve|ninguno (me|nos) sirve|no me sirve|no nos sirve|"
                 + "no me sirven|ninguna de esas|ninguno de esos|ninguna|ninguno|otra diferente|una diferente)\\b.*");
     }
