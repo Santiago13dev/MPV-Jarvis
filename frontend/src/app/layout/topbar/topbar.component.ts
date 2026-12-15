@@ -16,7 +16,9 @@ import { SessionStatus } from '../../core/models/models';
           <app-icon name="back" [size]="22"></app-icon>
           <span>{{ backLabel }}</span>
         </button>
-        <h2 class="page-title">{{ pageTitle }}</h2>
+        <!-- En el celular, la pantalla de inicio muestra el logo como una app -->
+        <img *ngIf="isHome" class="top-logo" src="brand/logo-small.png" alt="El Bendito Chicharrón" width="480" height="245">
+        <h2 class="page-title" [class.hide-mobile]="isHome">{{ pageTitle }}</h2>
       </div>
       <div class="topbar-right">
         <!-- Campana de notificaciones -->
@@ -132,6 +134,11 @@ import { SessionStatus } from '../../core/models/models';
       text-overflow: ellipsis;
     }
     .topbar-right { display: flex; align-items: center; gap: var(--spacing-md); flex-shrink: 0; }
+    .top-logo { display: none; height: 42px; width: auto; }
+    @media (max-width: 767px) {
+      .top-logo { display: block; }
+      .page-title.hide-mobile { display: none; }
+    }
 
     .session-pill {
       display: flex;
@@ -160,7 +167,7 @@ import { SessionStatus } from '../../core/models/models';
       .session-pill { padding: 6px; gap: 0; }
       .session-pill .short { display: none; }
     }
-    .pill-connected  { border-color: rgba(37,211,102,0.4); background: rgba(37,211,102,0.08); color: var(--color-success); }
+    .pill-connected  { border-color: rgba(43,174,74,0.4); background: rgba(43,174,74,0.08); color: var(--color-success); }
     .pill-qr_ready   { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); color: var(--color-warning); }
     .pill-connecting { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.08); color: var(--color-info); }
     .pill-disconnected, .pill-error {
@@ -186,9 +193,9 @@ import { SessionStatus } from '../../core/models/models';
     }
     .notif-btn:hover { background: var(--color-bg-hover, rgba(0,0,0,0.04)); }
     .notif-btn.on {
-      color: #E4572E;
-      border-color: rgba(228,87,46,0.45);
-      background: rgba(228,87,46,0.10);
+      color: #1E88E5;
+      border-color: rgba(30,136,229,0.45);
+      background: rgba(30,136,229,0.10);
     }
     .notif-dot {
       position: absolute;
@@ -232,7 +239,7 @@ import { SessionStatus } from '../../core/models/models';
       padding: 10px 14px;
       border: none;
       border-radius: var(--radius-md, 10px);
-      background: #E4572E;
+      background: #1E88E5;
       color: #fff;
       font-size: var(--font-size-sm);
       font-weight: 600;
@@ -278,6 +285,7 @@ import { SessionStatus } from '../../core/models/models';
 export class TopbarComponent implements OnInit, OnDestroy {
   sessionStatus: SessionStatus = 'DISCONNECTED';
   pageTitle = 'Hoy';
+  isHome = false;
 
   notifPanelOpen = false;
   notifBusy = false;
@@ -311,6 +319,7 @@ export class TopbarComponent implements OnInit, OnDestroy {
   private applyRoute(url: string): void {
     const base = '/' + url.split('?')[0].split('/')[1];
     this.pageTitle = this.routeTitles[base] || 'Bendito Chicharrón';
+    this.isHome = base === '/dashboard' || base === '/';
     const parent = this.parentOf(url);
     this.backTo = parent?.to ?? null;
     this.backLabel = parent?.label ?? '';

@@ -103,12 +103,12 @@ import { SessionStatus } from '../../core/models/models';
     .muted { color: var(--color-text-secondary); font-size: 14px; }
     .state { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 14px;
       &.st-ok { background: linear-gradient(135deg, #EAF4EC, #fff 60%); border-color: #CFE3D3; }
-      &.st-bad { background: linear-gradient(135deg, #FBE1DD, #fff 60%); border-color: #F1C4BD; }
-      &.st-wait { background: linear-gradient(135deg, var(--color-accent-light), #fff 60%); border-color: #EBD3A6; } }
+      &.st-bad { background: linear-gradient(135deg, #FDE4E2, #fff 60%); border-color: #F1C4BD; }
+      &.st-wait { background: linear-gradient(135deg, var(--color-accent-light), #fff 60%); border-color: #FFD9A8; } }
     .state-icon { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: #fff;
-      background: var(--color-forest); box-shadow: 0 10px 24px rgba(47,93,58,.25); }
-    .st-bad .state-icon { background: var(--color-error); box-shadow: 0 10px 24px rgba(200,57,43,.25); }
-    .st-wait .state-icon { background: var(--color-accent); box-shadow: 0 10px 24px rgba(226,161,59,.3); }
+      background: var(--color-forest); box-shadow: 0 10px 24px rgba(43,174,74,.25); }
+    .st-bad .state-icon { background: var(--color-error); box-shadow: 0 10px 24px rgba(224,48,42,.25); }
+    .st-wait .state-icon { background: var(--color-accent); box-shadow: 0 10px 24px rgba(247,148,29,.3); }
     .state-text { flex: 1; min-width: 220px;
       h2 { font-family: var(--font-display); font-size: 24px; color: var(--color-brown); }
       p { color: var(--color-text-secondary); margin-top: 4px; line-height: 1.45; }

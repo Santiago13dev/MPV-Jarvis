@@ -58,6 +58,8 @@ import { SessionStatus } from '../../core/models/models';
       </a>
     </div>
 
+    <app-install-app mode="card" class="install-card"></app-install-app>
+
     <section class="help">
       <app-icon name="phone" [size]="22"></app-icon>
       <div>
@@ -71,6 +73,7 @@ import { SessionStatus } from '../../core/models/models';
     </button>
   `,
   styles: [`
+    .install-card { display: block; margin: 18px 0 14px; }
     :host { display: block; max-width: 860px; margin: 0 auto; }
     .head { margin-bottom: 20px;
       h1 { font-family: var(--font-display); font-size: 30px; color: var(--color-brown); }
@@ -80,15 +83,15 @@ import { SessionStatus } from '../../core/models/models';
     .tile {
       display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 20px;
       background: var(--color-bg-card); border: 1px solid var(--color-border);
-      box-shadow: 0 1px 2px rgba(43,27,16,.04), 0 8px 24px rgba(43,27,16,.05);
+      box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.05);
       color: inherit; text-decoration: none !important; transition: transform .15s, box-shadow .15s;
-      &:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(43,27,16,.09); }
+      &:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(16,24,40,.09); }
       &:active { transform: scale(.99); }
     }
     .ic { width: 52px; height: 52px; border-radius: 16px; flex-shrink: 0; display: grid; place-items: center;
       background: var(--color-primary-light); color: var(--color-primary);
       &.ok { background: var(--color-forest-light); color: var(--color-forest); }
-      &.bad { background: #FBE1DD; color: var(--color-error); } }
+      &.bad { background: #FDE4E2; color: var(--color-error); } }
     .txt { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0;
       strong { font-size: 17px; color: var(--color-brown); }
       span { font-size: 14px; color: var(--color-text-secondary); line-height: 1.45; } }

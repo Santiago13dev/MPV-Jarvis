@@ -114,8 +114,8 @@ import { FaqItem, CreateFaqRequest } from '../../core/models/models';
     .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
     @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
     .faq { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; background: var(--color-bg-card);
-      border: 1px solid var(--color-border); box-shadow: 0 1px 2px rgba(43,27,16,.04);
-      &.off { background: #F7F2EC; h3, .answer { opacity: .6; } } }
+      border: 1px solid var(--color-border); box-shadow: 0 1px 2px rgba(16,24,40,.04);
+      &.off { background: #F3F5F8; h3, .answer { opacity: .6; } } }
     .faq-top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between;
       h3 { font-size: 17px; font-weight: 700; color: var(--color-brown); line-height: 1.3; } }
     .answer { font-size: 15px; color: var(--color-text-secondary); line-height: 1.45; white-space: pre-line;
@@ -124,7 +124,7 @@ import { FaqItem, CreateFaqRequest } from '../../core/models/models';
     .uses { font-size: 13px; color: var(--color-text-muted); }
     .toggle { flex-shrink: 0; cursor: pointer;
       input { position: absolute; opacity: 0; width: 0; height: 0; }
-      span { display: block; width: 48px; height: 28px; border-radius: 999px; background: #D9CDBF; position: relative; transition: background .15s;
+      span { display: block; width: 48px; height: 28px; border-radius: 999px; background: #CBD5E1; position: relative; transition: background .15s;
         &::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
           box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; } }
       input:checked + span { background: var(--color-forest); &::after { transform: translateX(20px); } } }

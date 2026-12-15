@@ -25,6 +25,7 @@ import { ReservationsComponent } from './features/reservations/reservations.comp
 import { TodayComponent } from './features/today/today.component';
 import { IconComponent } from './shared/icon.component';
 import { SettingsHubComponent } from './features/settings/settings-hub.component';
+import { InstallAppComponent } from './shared/install-app.component';
 
 @NgModule({
   declarations: [
@@ -43,6 +44,7 @@ import { SettingsHubComponent } from './features/settings/settings-hub.component
     TodayComponent,
     IconComponent,
     SettingsHubComponent,
+    InstallAppComponent,
   ],
   imports: [
     BrowserModule,

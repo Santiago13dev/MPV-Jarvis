@@ -98,12 +98,12 @@ type Filter = '' | 'HUMAN_TAKEOVER' | 'AUTO' | 'CLOSED';
       &.red { color: var(--color-error); } }
 
     .list { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 22px; overflow: hidden;
-      box-shadow: 0 1px 2px rgba(43,27,16,.04), 0 8px 24px rgba(43,27,16,.05); margin-bottom: 8px; }
+      box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.05); margin-bottom: 8px; }
     .row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none !important;
       color: inherit; border-bottom: 1px solid var(--color-border); transition: background .15s;
       &:last-child { border-bottom: none; }
-      &:hover { background: #FCF8F3; }
-      &.waiting { background: #FFF6F3; }
+      &:hover { background: #F5F9FD; }
+      &.waiting { background: #FFF5F4; }
       &.unread .name { font-weight: 800; } }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
     .top { display: flex; align-items: baseline; gap: 10px; }
