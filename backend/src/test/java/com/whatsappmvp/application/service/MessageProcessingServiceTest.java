@@ -1,5 +1,6 @@
 package com.whatsappmvp.application.service;
 
+import com.whatsappmvp.application.owner.OwnerRelayService;
 import com.whatsappmvp.application.reservation.ReservationConversationService;
 import com.whatsappmvp.application.reservation.ReservationConversationService.Kind;
 import com.whatsappmvp.application.reservation.ReservationConversationService.Result;
@@ -75,6 +76,7 @@ class MessageProcessingServiceTest {
     @Mock BusinessConfigJpaRepository businessConfigRepository;
     @Mock ReservationConversationService reservationConversation;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock OwnerRelayService ownerRelay;
 
     private final Map<UUID, MessageEntity> savedMessages = new ConcurrentHashMap<>();
     private MessageProcessingService service;
@@ -90,7 +92,8 @@ class MessageProcessingServiceTest {
         service = new MessageProcessingService(rateLimitService, businessHoursService, keywordMatchingService,
                 faqMatchingService, aiService, whatsAppClient, wsPublisher, humanTransferService,
                 pushNotificationService, props, contactRepository, conversationRepository, messageRepository,
-                businessConfigRepository, reservationConversation, new TransactionTemplate(transactionManager));
+                businessConfigRepository, reservationConversation, new TransactionTemplate(transactionManager),
+                ownerRelay);
 
         contact = ContactEntity.builder().id(UUID.randomUUID()).phone(PHONE).displayName("Cliente")
                 .lastSeen(LocalDateTime.now()).build();
@@ -164,6 +167,8 @@ class MessageProcessingServiceTest {
         verify(wsPublisher).publishConversationUpdate(any());
         verifyNoInteractions(reservationConversation);
         verifyNoInteractions(whatsAppClient);
+        // ...pero el dueño recibe el mensaje en su WhatsApp
+        verify(ownerRelay).forwardCustomerMessage(conversation, "quiero reservar para 4", MessageType.TEXT);
     }
 
     @Test

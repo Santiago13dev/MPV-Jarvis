@@ -49,6 +49,17 @@ public class WhatsAppServiceClient {
         post("/messages/send/poll", body);
     }
 
+    /** Archivo privado (comprobante) en base64: foto si es imagen, documento si no. */
+    public void sendMedia(String to, byte[] data, String mimeType, String filename, String caption) {
+        Map<String, String> body = Map.of(
+                "to", to,
+                "base64", java.util.Base64.getEncoder().encodeToString(data),
+                "mimetype", mimeType != null ? mimeType : "application/octet-stream",
+                "filename", filename != null ? filename : "archivo",
+                "caption", caption != null ? caption : "");
+        post("/messages/send/media", body, Duration.ofSeconds(40));
+    }
+
     /** Enviar imagen */
     public void sendImage(String to, String imageUrl, String caption) {
         Map<String, String> body = Map.of("to", to, "imageUrl", imageUrl, "caption", caption != null ? caption : "");
@@ -117,13 +128,17 @@ public class WhatsAppServiceClient {
     }
 
     private void post(String path, Object body) {
+        post(path, body, Duration.ofSeconds(10));
+    }
+
+    private void post(String path, Object body, Duration timeout) {
         try {
             buildClient().post()
                     .uri(path)
                     .bodyValue(body)
                     .retrieve()
                     .bodyToMono(Void.class)
-                    .timeout(Duration.ofSeconds(10))
+                    .timeout(timeout)
                     .block();
         } catch (WebClientResponseException e) {
             boolean notConnected = e.getStatusCode().value() == 503

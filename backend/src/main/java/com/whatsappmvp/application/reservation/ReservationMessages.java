@@ -474,6 +474,13 @@ public class ReservationMessages {
         return " Si quieres, puedo ayudarte a reservar para el " + orJoin(days.stream().map(this::date).toList()) + ".";
     }
 
+    /** Pidió una hora por fuera del horario de reservas. */
+    public String offHours(LocalTime asked) {
+        return "Las reservas las tomamos en estos horarios: " + slotListText() + ". ¿Te sirve alguno?\n\n"
+                + "Si necesitas sí o sí " + (asked.getHour() % 12 == 1 ? "la " : "las ") + time(asked)
+                + ", escríbeme de nuevo esa hora y te comunico con el encargado para revisarlo contigo. 🙋";
+    }
+
     private String slotListText() {
         return join(slotTimesOf().stream().map(this::time).toList());
     }
@@ -559,6 +566,24 @@ public class ReservationMessages {
                 + "\n\nResponde *sí* para cancelarla o *no* para dejarla como está.";
     }
 
+    /** Recordatorio del día anterior. */
+    public String reminder(ReservationEntity r) {
+        boolean paid = r.getTotalPrice() != null && r.getTotalPrice().signum() > 0;
+        String first = r.getCustomerName() != null && !r.getCustomerName().isBlank()
+                ? ", " + r.getCustomerName().trim().split("\\s+")[0] : "";
+        StringBuilder sb = new StringBuilder("👋 ¡Hola").append(first).append("! Te recordamos tu reserva *#")
+                .append(r.getReservationNumber()).append("* para *mañana, ").append(date(r.getSlotDate())).append("*");
+        if (r.getSlotTime() != null) sb.append(" ").append(atTime(r.getSlotTime()));
+        sb.append(", ").append(r.getPartySize()).append(r.getPartySize() != null && r.getPartySize() == 1 ? " persona." : " personas.");
+        if (r.getStatus() == ReservationStatus.PAYMENT_PENDING || r.getStatus() == ReservationStatus.PENDING) {
+            sb.append("\n\n⚠️ Tu reserva todavía está *pendiente de pago*. Envíanos el comprobante por aquí para mantener el cupo.");
+        }
+        sb.append("\n\n⏰ Te guardamos la mesa ").append(paid ? "30" : "15").append(" minutos después de la hora.")
+                .append("\nSi no puedes venir, escribe *cancelar mi reserva* y liberamos el espacio.")
+                .append("\n¡Te esperamos! 😊");
+        return sb.toString();
+    }
+
     public String cancelled(ReservationEntity r) {
         return "Listo, cancelé tu reserva *#" + r.getReservationNumber() + "* del " + date(r.getSlotDate())
                 + ". Cuando quieras hacer otra, aquí estoy 😊";
@@ -633,7 +658,9 @@ public class ReservationMessages {
         return "🧾 Nuevo comprobante recibido\nReserva #" + r.getReservationNumber() + " · " + r.getCustomerName()
                 + " (" + r.getPhoneNumber() + ")\n" + date(r.getSlotDate()) + " " + time(r.getSlotTime())
                 + " · " + r.getPartySize() + " personas · " + money(r.getTotalPrice())
-                + "\nRevísalo en el dashboard → Reservas.";
+                + "\n\nPara confirmarla responde *#aprobar " + r.getReservationNumber() + "*"
+                + "\nSi el pago no es válido: *#rechazar " + r.getReservationNumber() + " motivo*"
+                + "\n(También puedes revisarlo en el panel → Reservas.)";
     }
 
     // ── Misceláneos ───────────────────────────────────────────────────────

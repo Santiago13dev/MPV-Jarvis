@@ -929,6 +929,22 @@ async function sendDocumentMessage(to, docUrl, filename, mimetype = 'application
 }
 
 /**
+ * Enviar un archivo que llega en base64 (comprobantes de pago para el dueño: no son públicos,
+ * así que no hay URL que descargar). Imagen → foto con texto; cualquier otro tipo → documento.
+ */
+async function sendMediaBase64(to, base64, mimetype, filename = 'archivo', caption = '') {
+  if (!sock || sessionStatus !== 'CONNECTED') throw new Error('WhatsApp not connected');
+  const jid = to.includes('@') ? to : `${to}@s.whatsapp.net`;
+  const buffer = Buffer.from(base64, 'base64');
+  const content = String(mimetype || '').startsWith('image/')
+    ? { image: buffer, caption }
+    : { document: buffer, fileName: filename, mimetype: mimetype || 'application/octet-stream', caption };
+  const result = await sock.sendMessage(jid, content);
+  logger.info({ to: jid, msgId: result.key.id, mimetype }, '[WA] Media (base64) sent');
+  return result;
+}
+
+/**
  * Enviar ubicación GPS
  */
 async function sendLocationMessage(to, latitude, longitude, name = '') {
@@ -953,5 +969,6 @@ module.exports = {
   sendPollMessage,
   sendImageMessage,
   sendDocumentMessage,
+  sendMediaBase64,
   sendLocationMessage,
 };

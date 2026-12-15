@@ -41,6 +41,10 @@ public class ReservationNotificationService {
     private final WhatsAppServiceClient whatsApp;
     private final ReservationMessages messages;
     private final AppProperties props;
+    private final com.whatsappmvp.application.owner.OwnerRelayService ownerRelay;
+    private final com.whatsappmvp.application.owner.OwnerDigestService ownerDigest;
+    private final com.whatsappmvp.infrastructure.persistence.jpa.ReservationReceiptJpaRepository receiptRepository;
+    private final ReceiptStorageService receiptStorage;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "reservation-notifier");
@@ -74,17 +78,30 @@ public class ReservationNotificationService {
             case RECEIPT_REJECTED -> toCustomer(r, messages.receiptRejectedNotification(r, e.note()));
             case EXPIRED -> toCustomer(r, messages.expiredNotification(r));
             case CANCELLED_BY_ADMIN -> toCustomer(r, messages.cancelledByAdminNotification(r, e.note()));
-            case RECEIPT_RECEIVED -> toAdmin(messages.adminReceiptReceived(r));
+            case RECEIPT_RECEIVED -> receiptToOwner(r);
+            case CREATED_BY_CUSTOMER -> ownerRelay.sendToOwner(ownerDigest.newReservationCopy(r));
+            case MODIFIED_BY_CUSTOMER -> ownerRelay.sendToOwner("✏️ *El cliente cambió su reserva*\n\n"
+                    + ownerDigest.newReservationCopy(r).replaceFirst("📌 \\*Nueva reserva", "*Reserva"));
+            case CANCELLED_BY_CUSTOMER -> ownerRelay.sendToOwner("❌ *Reserva #" + r.getReservationNumber()
+                    + " cancelada por el cliente*\n" + r.getCustomerName() + " · " + messages.dateCap(r.getSlotDate())
+                    + (r.getSlotTime() != null ? " " + messages.atTime(r.getSlotTime()) : "")
+                    + " · " + r.getPartySize() + " personas\nEl cupo quedó libre.");
         }
     }
 
-    private void toCustomer(ReservationEntity r, String text) {
+    /** Recordatorio del día anterior (lo llama OwnerScheduledJobs). Devuelve true si salió. */
+    public boolean remindCustomer(ReservationEntity r) {
+        return toCustomer(r, messages.reminder(r));
+    }
+
+    private boolean toCustomer(ReservationEntity r, String text) {
         ConversationEntity conv = contactRepository.findByPhone(r.getPhoneNumber())
                 .flatMap(c -> conversationRepository.findByContactIdAndIsDeletedFalse(c.getId()))
                 .orElse(null);
         String jid = conv != null && conv.getRemoteJid() != null && !conv.getRemoteJid().isBlank()
                 ? conv.getRemoteJid() : toJid(r.getPhoneNumber());
-        if (sendRaw(jid, text) && conv != null) {
+        boolean sent = sendRaw(jid, text);
+        if (sent && conv != null) {
             // Queda en el historial de la conversación para que el asesor lo vea en el dashboard
             messageRepository.save(MessageEntity.builder()
                     .conversation(conv)
@@ -95,6 +112,35 @@ public class ReservationNotificationService {
                     .status("SENT")
                     .aiTokensUsed(0)
                     .build());
+        }
+        return sent;
+    }
+
+    /**
+     * Comprobante nuevo: al dueño le llega el aviso, la foto o el PDF y cómo aprobarlo o rechazarlo
+     * respondiendo por WhatsApp (#aprobar / #rechazar), sin abrir el panel.
+     */
+    private void receiptToOwner(ReservationEntity r) {
+        String text = messages.adminReceiptReceived(r);
+        if (!ownerRelay.sendToOwner(text)) {
+            toAdmin(text);   // sin dueño configurado: comportamiento anterior (número del .env)
+            return;
+        }
+        try {
+            receiptRepository.findByReservationIdOrderByUploadedAtDesc(r.getId()).stream().findFirst()
+                    .ifPresent(rec -> {
+                        try (var in = receiptStorage.load(rec.getFilePath()).getInputStream()) {
+                            byte[] data = in.readAllBytes();
+                            String ext = rec.getMimeType() != null && rec.getMimeType().contains("pdf") ? ".pdf" : ".jpg";
+                            ownerRelay.ownerJid().ifPresent(jid -> whatsApp.sendMedia(jid, data, rec.getMimeType(),
+                                    "comprobante-" + r.getReservationNumber() + ext,
+                                    "🧾 Comprobante reserva #" + r.getReservationNumber()));
+                        } catch (Exception ex) {
+                            log.warn("[RESERVATION] no se pudo enviar el comprobante al dueño: {}", ex.getMessage());
+                        }
+                    });
+        } catch (Exception ex) {
+            log.warn("[RESERVATION] comprobante para el dueño omitido: {}", ex.getMessage());
         }
     }
 

@@ -238,6 +238,9 @@ public class ReservationService {
         log.info("[RESERVATION] created reservationId={} number={} customer={} type={} date={} time={} partySize={} status={}",
                 saved.getId(), saved.getReservationNumber(), mask(saved.getPhoneNumber()), type,
                 c.date(), c.time(), c.partySize(), status);
+        if (actor.type() == AuditActorType.CUSTOMER) {
+            events.publishEvent(new ReservationNotificationEvent(saved.getId(), Type.CREATED_BY_CUSTOMER, null));
+        }
         return Outcome.created(saved, check);
     }
 
@@ -334,6 +337,9 @@ public class ReservationService {
 
         log.info("[RESERVATION] updated reservationId={} number={} date={} time={} partySize={} type={} priceDelta={}",
                 r.getId(), r.getReservationNumber(), newDate, newTime, newParty, newType, delta);
+        if (actor.type() == AuditActorType.CUSTOMER) {
+            events.publishEvent(new ReservationNotificationEvent(r.getId(), Type.MODIFIED_BY_CUSTOMER, null));
+        }
         return Outcome.modified(r, check, delta);
     }
 
@@ -364,6 +370,8 @@ public class ReservationService {
                 r.getId(), r.getReservationNumber(), actor.type(), previous);
         if (actor.type() == AuditActorType.ADMIN) {
             events.publishEvent(new ReservationNotificationEvent(r.getId(), Type.CANCELLED_BY_ADMIN, reason));
+        } else if (actor.type() == AuditActorType.CUSTOMER) {
+            events.publishEvent(new ReservationNotificationEvent(r.getId(), Type.CANCELLED_BY_CUSTOMER, reason));
         }
         return r;
     }

@@ -277,7 +277,10 @@ docker logs wamvp_whatsapp --tail 20
   textos; reservas normales solo **sábados y lunes festivos** (VIP también domingos).
 - `V33__reservation_person_type.sql` — primera pregunta de toda reserva: **persona natural o Policía Nacional**.
 - `V34__advisor_phone.sql` — teléfono del asesor para las transferencias a humano.
-- `V35__push_subscriptions.sql` — suscripciones Web Push del dashboard (última migración).
+- `V35__push_subscriptions.sql` — suscripciones Web Push del dashboard.
+- `V36__owner_whatsapp_mode.sql` — modo dueño: `conversations.handoff_number` + secuencia,
+  `business_config.owner_active_conversation_id`, `reservations.reminder_sent_at`,
+  `reservation_drafts.off_hours_attempts` (última migración; solo agrega columnas).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -350,7 +353,9 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ConversationEntity.java` — Has `pendingAction`, `pendingActionData`
 - `backend/src/main/java/com/whatsappmvp/infrastructure/persistence/entity/ReservationEntity.java` — Reservation model
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
-- `backend/src/main/resources/db/migration/V35__push_subscriptions.sql` — Latest migration
+- `backend/src/main/java/com/whatsappmvp/application/owner/` — modo dueño por WhatsApp (`OwnerRelayService`,
+  `OwnerDigestService`, `OwnerScheduledJobs`, `OwnerText`)
+- `backend/src/main/resources/db/migration/V36__owner_whatsapp_mode.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -504,6 +509,49 @@ bash scripts/dev-stop.sh
 | WhatsApp 401 auto-retry loop | Retried every 60s with invalid credentials, kept number blocked | No auto-retry on 401 — requires manual reset |
 | AI model not found | `llama-3.3-70b-versatile` no longer available on Groq | Changed to `openai/gpt-oss-20b` via env var |
 | Rate limit config ignored | `RateLimitService` hardcoded defaults, never read `application.yml` | Inject `AppProperties` instead of `BusinessConfigJpaRepository` |
+
+---
+
+## Modo dueño por WhatsApp (2026-12-15)
+
+El dueño no usa el panel web: atiende todo desde su WhatsApp personal. Se reconoce por el
+**"WhatsApp del dueño / asesor"** del panel (`business_config.admin_phone`; si está vacío, `ADMIN_PHONE`
+del `.env`). Se comparan los últimos 10 dígitos; si WhatsApp oculta el número (`@lid`), el servicio de
+WhatsApp manda el número real en `senderPhone` (de `key.senderPn` / `remoteJidAlt`).
+
+- `WebhookController`: si el remitente es el dueño → `OwnerRelayService.handleOwnerMessage` (nunca pasa por el
+  pipeline de clientes ni se guarda como contacto).
+- **Transferencia** (`HumanTransferService.transferToHuman` → `OwnerRelayService.notifyTransfer`): el chat recibe
+  un número corto y estable (`conversations.handoff_number`, secuencia `conversation_handoff_seq`) y al dueño le
+  llega "🙋 Cliente necesita atención — Chat #12" con motivo legible (`HumanTransferService.reasonLabel`) y los
+  últimos 5 mensajes. También sale un push al panel (`PushNotificationService.notifyHandoff`). El WhatsApp se
+  envía **después del commit** (`TransactionSynchronization`).
+- **Chat activo** (`business_config.owner_active_conversation_id`): lo que el dueño escribe sin número va ahí.
+  Un aviso nuevo solo cambia el chat activo si el dueño no está atendiendo otro (si no, le dice "desliza este
+  mensaje y responde"). Responder citando un aviso (`quotedText` con "Chat #N") o escribir `#N texto` elige el chat.
+- El mensaje del dueño se guarda en el chat del cliente como `OUTBOUND` / `ProcessedBy.HUMAN`, se publica por
+  WebSocket y sale desde el número del restaurante. Si falla, queda `FAILED` y se le avisa al dueño.
+- Lo que el cliente escribe en `HUMAN_TAKEOVER` se le reenvía al dueño ("💬 Juan (Chat #12): …").
+- Comandos: `#fin [N]` (vuelve al bot), `#chats`, `#hoy`, `#mañana`, `#aprobar N`, `#rechazar N motivo`, `#ayuda`.
+  `#aprobar`/`#rechazar` corren **fuera** de la transacción del relevo (una excepción de `ReservationService`
+  la dejaría marcada para rollback).
+- **Copias al dueño** (`ReservationNotificationEvent`): `CREATED_BY_CUSTOMER`, `MODIFIED_BY_CUSTOMER`,
+  `CANCELLED_BY_CUSTOMER`; el comprobante (`RECEIPT_RECEIVED`) le llega con la foto/PDF
+  (`POST /messages/send/media`, base64, porque los comprobantes no son públicos).
+- **Horario fuera de lo establecido**: si piden una hora que no es franja (`Reason.INVALID_SLOT`), el bot ofrece
+  los horarios y avisa que si la necesita sí o sí la repita; a la segunda (o "ninguno") transfiere con
+  `HORARIO_ESPECIAL` (`reservation_drafts.off_hours_attempts`).
+- Las ofertas de asesor del motor guardan el motivo en `pending_action_data` (`"reason":"GRUPO_GRANDE"`,
+  `"VIP_OCUPADO"`); al aceptar, el dueño ve ese motivo en vez de "aceptó hablar con un asesor".
+- **Timeout a humano** solo dentro de la misma conversación (entre `human_delay_seconds` y 2 h desde la
+  última respuesta del bot): antes se transfería a todo cliente que volvía días después con una pregunta sin FAQ.
+
+**Tareas programadas** (`OwnerScheduledJobs`):
+- Recordatorio al cliente el día anterior, entre las 10:00 y las 20:00 (revisa cada 15 min; `reservations.reminder_sent_at`
+  evita duplicados; se marca antes de enviar). Config: `REMINDERS_ENABLED`, `REMINDERS_FROM_HOUR`, `REMINDERS_UNTIL_HOUR`.
+- Resumen de la mañana al dueño a las 7:30 (`OWNER_MORNING_SUMMARY_CRON`), solo si hay reservas o chats esperando.
+
+Tests: `OwnerTextTest` (unit) y `OwnerWhatsAppModeIntegrationTest` (Postgres + WhatsApp simulado).
 
 ---
 

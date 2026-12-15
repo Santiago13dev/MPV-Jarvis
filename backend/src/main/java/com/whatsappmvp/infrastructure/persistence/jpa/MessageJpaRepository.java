@@ -22,6 +22,10 @@ public interface MessageJpaRepository extends JpaRepository<MessageEntity, UUID>
 
     boolean existsByWaMessageId(String waMessageId);
 
+    /** Últimos mensajes de un chat (más reciente primero): contexto para el aviso al dueño. */
+    @Query("SELECT m FROM MessageEntity m WHERE m.conversation.id = :conversationId ORDER BY m.sentAt DESC")
+    java.util.List<MessageEntity> findRecent(@Param("conversationId") UUID conversationId, Pageable pageable);
+
     @Query("SELECT COUNT(m) FROM MessageEntity m WHERE m.conversation.contact.id = :contactId")
     long countByContactId(@Param("contactId") UUID contactId);
 

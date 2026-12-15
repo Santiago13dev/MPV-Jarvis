@@ -98,7 +98,29 @@ Si el estado de WhatsApp no es CONNECTED, primero prueba `docker restart wamvp_w
 (reconecta sin pedir QR). Solo si dice que hay que escanear, escanéalo desde **el celular del restaurante**:
 WhatsApp → Dispositivos vinculados → Vincular un dispositivo.
 
-## 5. Si algo sale muy mal: volver al backup
+## 5. El dueño atiende desde su WhatsApp
+
+En el panel → **Configuración** → **WhatsApp del dueño / asesor**, escribe el celular personal del dueño
+(por ejemplo `573142617362`). **No** pongas el número del bot.
+
+Desde ese celular el dueño le escribe al WhatsApp del restaurante:
+
+- `#ayuda` → le muestra cómo funciona.
+- Cuando un cliente pide una persona, le llega un aviso con **Chat #número**. Lo que el dueño escriba se le
+  envía al cliente desde el WhatsApp del restaurante. Para elegir otro cliente: deslizar el aviso y responder,
+  o escribir `#12 mensaje`.
+- `#fin` → el bot vuelve a atender a ese cliente.
+- `#hoy` / `#mañana` → reservas del día. `#chats` → clientes esperando.
+- Comprobantes: llega la foto; `#aprobar 104` confirma la reserva y le avisa al cliente; `#rechazar 104 motivo`
+  le pide otro comprobante.
+- Además le llega copia de cada reserva nueva, cambio o cancelación, y un resumen cada mañana a las 7:30.
+
+A los clientes les llega un recordatorio el día anterior a su reserva (entre 10 a.m. y 8 p.m.).
+
+**Prueba rápida:** desde el celular del dueño escribe `#ayuda` al WhatsApp del restaurante. Desde otro celular
+escribe "quiero hablar con un asesor": al dueño le debe llegar el aviso; respóndele y el mensaje le llega al cliente.
+
+## 6. Si algo sale muy mal: volver al backup
 
 ```bash
 bash scripts/restore-db.sh
@@ -108,6 +130,10 @@ Muestra los backups disponibles, pide el nombre del archivo y confirma antes de 
 Úsalo solo si se perdieron o dañaron datos; un error de arranque se arregla corrigiendo el `.env`.
 
 ## Qué trae esta actualización
+
+- **El dueño atiende desde su WhatsApp** (sección 5): clientes transferidos, reservas, comprobantes,
+  resumen diario. Recordatorio automático al cliente el día anterior.
+- **Horario especial:** si piden una hora fuera del horario, el bot ofrece los horarios; si insisten, pasa al dueño.
 
 - **Seguridad:** el canal en vivo del panel exige iniciar sesión (antes cualquiera podía ver los mensajes
   de los clientes y el QR de WhatsApp); máximo 5 intentos de login por correo cada 15 minutos;

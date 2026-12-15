@@ -81,6 +81,20 @@ router.post('/send/document', validateSecret, async (req, res) => {
   }
 });
 
+// POST /messages/send/media — archivo en base64 (comprobantes para el dueño)
+router.post('/send/media', validateSecret, async (req, res) => {
+  const { to, base64, mimetype, filename, caption } = req.body;
+  if (!to || !base64) {
+    return res.status(400).json({ error: 'Fields "to" and "base64" are required' });
+  }
+  try {
+    const result = await waClient.sendMediaBase64(to, base64, mimetype, filename, caption);
+    res.json({ success: true, messageId: result?.key?.id || result?.sid || null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /messages/send/location
 router.post('/send/location', validateSecret, async (req, res) => {
   const { to, latitude, longitude, name } = req.body;

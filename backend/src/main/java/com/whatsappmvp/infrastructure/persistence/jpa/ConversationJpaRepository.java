@@ -26,6 +26,15 @@ public interface ConversationJpaRepository extends JpaRepository<ConversationEnt
 
     long countByStatus(ConversationStatus status);
 
+    @Query("SELECT c FROM ConversationEntity c JOIN FETCH c.contact WHERE c.handoffNumber = :n AND c.isDeleted = FALSE")
+    Optional<ConversationEntity> findByHandoffNumber(@Param("n") Integer handoffNumber);
+
+    @Query("SELECT c FROM ConversationEntity c JOIN FETCH c.contact WHERE c.id = :id")
+    Optional<ConversationEntity> findWithContactById(@Param("id") UUID id);
+
+    @Query(value = "SELECT nextval('conversation_handoff_seq')", nativeQuery = true)
+    Long nextHandoffNumber();
+
     @Query("SELECT c FROM ConversationEntity c JOIN FETCH c.contact ct " +
            "WHERE c.isDeleted = FALSE " +
            "AND (LOWER(ct.phone) LIKE LOWER(CONCAT('%', :query, '%')) " +

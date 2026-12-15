@@ -117,6 +117,41 @@ async function downloadReceiptMedia(msg, sock, { type, mimeType, fileLength }) {
 }
 
 /**
+ * Texto del mensaje al que se está respondiendo (deslizar → responder). El dueño lo usa para elegir
+ * a qué cliente va su respuesta: el aviso citado trae "Chat #12".
+ */
+function extractQuotedText(msg) {
+  const m = msg.message || {};
+  const ctx = m.extendedTextMessage?.contextInfo
+    || m.imageMessage?.contextInfo
+    || m.videoMessage?.contextInfo
+    || m.documentMessage?.contextInfo;
+  const q = ctx?.quotedMessage;
+  if (!q) return null;
+  const text = q.conversation
+    || q.extendedTextMessage?.text
+    || q.imageMessage?.caption
+    || q.documentMessage?.caption
+    || null;
+  return text ? String(text).slice(0, 1000) : null;
+}
+
+/**
+ * Número real del remitente. Cuando WhatsApp oculta el número (JID "@lid"), Baileys lo trae en
+ * campos alternos; sin esto el backend no reconoce al dueño cuando escribe desde su celular.
+ */
+function extractSenderPhone(msg) {
+  const key = msg.key || {};
+  const candidates = [key.remoteJid, key.senderPn, key.remoteJidAlt, key.participantPn, key.participantAlt];
+  for (const jid of candidates) {
+    if (jid && typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')) {
+      return jid.split('@')[0].split(':')[0];
+    }
+  }
+  return null;
+}
+
+/**
  * Reenvía mensaje entrante de WhatsApp → Spring Boot
  * @param msg  mensaje de Baileys
  * @param sock socket de Baileys (necesario para descargar adjuntos)
@@ -137,6 +172,8 @@ async function forwardIncomingMessage(msg, sock) {
     waMessageId: msg.key.id,
     phone,
     remoteJid,
+    senderPhone: extractSenderPhone(msg),
+    quotedText: extractQuotedText(msg),
     displayName: msg.pushName || null,
     content: text,
     messageType: type,
@@ -202,4 +239,7 @@ module.exports = {
   forwardExternalMessage,
   notifyStatusChange,
   notifyMessageStatusUpdate,
+  // expuestas para pruebas
+  extractQuotedText,
+  extractSenderPhone,
 };

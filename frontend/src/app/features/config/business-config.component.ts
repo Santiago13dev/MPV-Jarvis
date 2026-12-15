@@ -37,9 +37,9 @@ import { BusinessConfig, BusinessHours } from '../../core/models/models';
           <input class="form-control" type="number" [(ngModel)]="config.humanDelaySeconds" min="0" max="3600">
         </div>
         <div class="form-group">
-          <label>Teléfono del asesor (notificaciones)</label>
-          <input class="form-control" [(ngModel)]="config.adminPhone" placeholder="573123197433">
-          <small class="text-xs text-muted">Número al que se envía la alerta cuando un cliente necesita atención humana</small>
+          <label>WhatsApp del dueño / asesor</label>
+          <input class="form-control" [(ngModel)]="config.adminPhone" placeholder="573001234567">
+          <small class="text-xs text-muted">Desde este número se atiende por WhatsApp: le llegan los clientes que piden una persona, las reservas nuevas y los comprobantes, y lo que escriba se le reenvía al cliente. Escribe <strong>#ayuda</strong> desde ese celular para ver los comandos. No pongas aquí el número del bot.</small>
         </div>
         <div class="toggle-row">
           <div>

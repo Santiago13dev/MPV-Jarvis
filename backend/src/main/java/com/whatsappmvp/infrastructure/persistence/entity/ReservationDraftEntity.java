@@ -77,6 +77,11 @@ public class ReservationDraftEntity {
     @Builder.Default
     private Integer surveyAttempts = 0;
 
+    /** Veces que pidió una hora fuera del horario de reservas (V36). A la segunda se pasa al dueño. */
+    @Column(name = "off_hours_attempts", nullable = false)
+    @Builder.Default
+    private Integer offHoursAttempts = 0;
+
     @Column(name = "target_reservation_id")
     private UUID targetReservationId;
 

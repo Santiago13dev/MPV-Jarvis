@@ -81,6 +81,11 @@ async function sendDocumentMessage(to, docUrl) {
   return sendMessage({ to, mediaUrl: docUrl });
 }
 
+/** Twilio necesita una URL pública para adjuntos: se avisa con texto (el archivo queda en el panel). */
+async function sendMediaBase64(to, base64, mimetype, filename = 'archivo', caption = '') {
+  return sendTextMessage(to, `${caption ? caption + '\n\n' : ''}📎 ${filename}: ábrelo en el panel.`);
+}
+
 /** Twilio no soporta ubicación nativa: se envía un enlace de Google Maps. */
 async function sendLocationMessage(to, latitude, longitude, name = '') {
   const label = name ? `${name}: ` : '';
@@ -120,6 +125,7 @@ module.exports = {
   sendPollMessage,
   sendImageMessage,
   sendDocumentMessage,
+  sendMediaBase64,
   sendLocationMessage,
   downloadMedia,
   toTwilioAddress,
