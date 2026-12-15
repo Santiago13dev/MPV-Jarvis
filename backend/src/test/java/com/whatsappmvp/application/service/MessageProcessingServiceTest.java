@@ -257,4 +257,40 @@ class MessageProcessingServiceTest {
 
         verify(whatsAppClient).sendText(eq(JID), contains("nota de voz"));
     }
+
+    @Test
+    void whenNeitherTheFaqsNorTheAiKnowTheAnswerTheQuestionGoesStraightToTheOwner() {
+        when(aiService.generateResponse(any(), anyString()))
+                .thenReturn(new com.whatsappmvp.infrastructure.client.OpenAIServiceClient.OpenAIResult(
+                        "[PASAR_AL_ENCARGADO]", 40));
+        when(humanTransferService.transferToHuman(any(), eq("SIN_RESPUESTA"), anyString()))
+                .thenReturn("Esa se la paso al encargado.");
+
+        receive("¿tienen aguapanela?", "wamid-unknown");
+
+        verify(humanTransferService).transferToHuman(conversation, "SIN_RESPUESTA", "¿tienen aguapanela?");
+        verify(whatsAppClient).sendText(JID, "Esa se la paso al encargado.");
+        verify(whatsAppClient, never()).sendText(JID, "[PASAR_AL_ENCARGADO]");
+    }
+
+    @Test
+    void whenTheAiIsDownTheOwnerAnswersInsteadOfAPromiseThatNeverArrives() {
+        when(aiService.generateResponse(any(), anyString()))
+                .thenReturn(new com.whatsappmvp.infrastructure.client.OpenAIServiceClient.OpenAIResult("", 0, true));
+        when(humanTransferService.transferToHuman(any(), eq("SIN_RESPUESTA"), anyString()))
+                .thenReturn("Esa se la paso al encargado.");
+
+        receive("¿hacen asados por encargo?", "wamid-ai-down");
+
+        verify(whatsAppClient).sendText(JID, "Esa se la paso al encargado.");
+    }
+
+    @Test
+    void aThankYouGetsAShortReplyWithoutAiNorOwner() {
+        receive("muchas gracias", "wamid-thanks");
+
+        verify(whatsAppClient).sendText(eq(JID), contains("Con gusto"));
+        verifyNoInteractions(aiService);
+        verify(humanTransferService, never()).transferToHuman(any(), anyString(), anyString());
+    }
 }

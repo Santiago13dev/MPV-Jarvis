@@ -188,4 +188,31 @@ class ReservationConversationIntegrationTest extends PostgresTestBase {
         assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus())
                 .isEqualTo(ConversationStatus.HUMAN_TAKEOVER);
     }
+
+    @Test
+    void aGreetingOrOtraHoraInTheMiddleOfTheReservationIsAnsweredWithoutTheAi() {
+        String phone = String.valueOf(PHONES.incrementAndGet());
+        ConversationEntity conv = newConversation(phone);
+        LocalDate saturday = LocalDate.now(ZoneId.of("America/Bogota")).plusDays(1)
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(41);
+        String dateText = "el " + saturday.getDayOfMonth() + " de " + MONTHS[saturday.getMonthValue() - 1];
+        answerOpeningQuestions(conv, phone, say(conv, phone, "quiero reservar para 4", "g-1"), "g-1");
+        assertThat(say(conv, phone, dateText, "g-2").text()).contains("tengo disponibilidad");
+
+        // "hola" a mitad de la reserva: saluda y retoma (antes caía en la IA)
+        Result hello = say(conv, phone, "hola", "g-3");
+        assertThat(hello.kind()).isEqualTo(Kind.REPLY);
+        assertThat(hello.text()).startsWith("¡Hola!").contains("¿A qué hora");
+
+        // "otra hora": le pide la hora que necesita (antes caía en la IA)
+        Result other = say(conv, phone, "otra hora", "g-4");
+        assertThat(other.kind()).isEqualTo(Kind.REPLY);
+        assertThat(other.text()).contains("¿A qué hora te gustaría?").contains("encargado");
+
+        // Una hora por fuera de los horarios: pasa directo al encargado
+        Result late = say(conv, phone, "a las 6 pm", "g-5");
+        assertThat(late.text()).contains("encargado");
+        assertThat(conversations.findById(conv.getId()).orElseThrow().getStatus())
+                .isEqualTo(ConversationStatus.HUMAN_TAKEOVER);
+    }
 }

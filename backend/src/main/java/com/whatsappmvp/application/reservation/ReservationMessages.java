@@ -475,6 +475,13 @@ public class ReservationMessages {
     }
 
     /** Pidió una hora por fuera del horario de reservas. */
+    /** El cliente pide "otra hora" sin decir cuál. */
+    public String askOtherTime() {
+        return "¡Claro! 🙌 ¿A qué hora te gustaría? Las reservas normalmente son a las " + slotListText() + ".\n\n"
+                + "Escríbeme la hora que necesitas (por ejemplo *3:00 pm*). Si es por fuera de esos horarios, "
+                + "le aviso al encargado para que lo revise contigo.";
+    }
+
     public String offHours(LocalTime asked) {
         return "Las reservas las tomamos en estos horarios: " + slotListText() + ". ¿Te sirve alguno?\n\n"
                 + "Si necesitas sí o sí " + (asked.getHour() % 12 == 1 ? "la " : "las ") + time(asked)

@@ -282,7 +282,8 @@ docker logs wamvp_whatsapp --tail 20
   `business_config.owner_active_conversation_id`, `reservations.reminder_sent_at`,
   `reservation_drafts.off_hours_attempts` (solo agrega columnas).
 - `V37__reviews.sql` — reseñas: `reservations.review_requested_at/review_rating/review_comment/attended`,
-  `business_config.google_review_url` (última migración; solo agrega columnas).
+  `business_config.google_review_url` (solo agrega columnas).
+- `V38__faq_tinto_y_bebidas.sql` — FAQs "¿Tienen tinto?" (cortesía) y "¿Qué bebidas tienen?", condicionales (última migración).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -357,7 +358,7 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
 - `backend/src/main/java/com/whatsappmvp/application/owner/` — modo dueño por WhatsApp (`OwnerRelayService`,
   `OwnerDigestService`, `OwnerScheduledJobs`, `OwnerText`)
-- `backend/src/main/resources/db/migration/V37__reviews.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V38__faq_tinto_y_bebidas.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
@@ -608,6 +609,23 @@ Tests: `OwnerTextTest` (unit) y `OwnerWhatsAppModeIntegrationTest` (Postgres + W
   `#semana`: reservas, personas, VIP, celebraciones, pagado, canceladas, vencidas, no llegaron, calificaciones
   y hasta 6 preguntas de clientes que terminaron respondidas por la IA (`MessageJpaRepository.findQuestionsAnsweredByAi`)
   para agregarlas como FAQ.
+
+### Orden de respuesta: FAQ → IA → dueño (2026-12-15)
+
+1. **Respuestas del bot (FAQs)**: keywords como siempre; si no hay match, `FaqMatchingService.matchByDistinctiveWords`
+   busca las palabras del mensaje (4+ letras, sin `STOPWORDS`) en la pregunta y la respuesta de cada FAQ: todas
+   deben estar en la misma FAQ y al menos una solo en esa ("¿tienen tinto?" → la FAQ cuya respuesta dice tinto).
+2. **IA**: el prompt (`system-prompt.txt`) ya no ofrece "¿quieres un asesor?": si la pregunta es del restaurante
+   y no está en la información, la IA responde solo `[PASAR_AL_ENCARGADO]`.
+3. **Dueño**: `OpenAIResult.needsOwner()` (marcador, IA sin clave o caída) → `transferToHuman(..., "SIN_RESPUESTA")`
+   → le llega al WhatsApp del dueño con contexto. Igual con IA apagada y con fotos/archivos que no son comprobante
+   (`ARCHIVO`). Durante una reserva también, con "Cuando te responda, seguimos con tu reserva".
+   Ya no hay textos que prometan "un asesor te contactará" sin avisarle a nadie.
+- Cortesías ("gracias", "ok", "jaja", emojis) → `isSmallTalk`: respuesta corta sin IA ni dueño.
+- **#guardar [N]** (dueño): la última pregunta del cliente + la última respuesta del dueño en ese chat se guardan
+  como FAQ (`FaqMatchingService.keywordsFrom`). El aviso de `SIN_RESPUESTA` se lo recuerda.
+- Tests: `MessageProcessingServiceTest` (marcador, IA caída, cortesías), `FaqMatchingServiceTest` (palabras
+  distintivas) y `OwnerWhatsAppModeIntegrationTest` (#guardar).
 
 Tests: `ReviewServiceTest` (unit) + casos de reseña en `OwnerWhatsAppModeIntegrationTest` + notas de voz en
 `MessageProcessingServiceTest`.

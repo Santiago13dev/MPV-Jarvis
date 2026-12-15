@@ -55,6 +55,9 @@ public class HumanTransferService {
     public boolean hasTransferKeyword(String content) {
         if (content == null || content.isBlank()) return false;
         String normalized = content.trim().toLowerCase();
+        // "asesor" solo (lo que el bot le sugiere escribir cuando no sabe algo)
+        String bare = normalized.replaceAll("[^a-záéíóúñ ]", "").trim();
+        if (List.of("asesor", "un asesor", "asesora", "persona", "una persona", "humano", "agente").contains(bare)) return true;
         return TRANSFER_KEYWORDS.stream().anyMatch(normalized::contains);
     }
 
@@ -159,6 +162,8 @@ public class HumanTransferService {
             case "MIEMBRO_POLICIA" -> "Perfecto, para miembros de la Policía Nacional te atiende directamente un asesor. Un momento por favor. 🙋";
             case "HORARIO_ESPECIAL" -> "Listo, le paso tu solicitud al encargado para que revise si podemos recibirte en ese horario. "
                     + "Te escribe por aquí en un momento. 🙋";
+            case "SIN_RESPUESTA" -> "Buena pregunta 🙌 Esa se la paso al encargado y te responde por aquí en un momento.";
+            case "ARCHIVO" -> "📎 Recibí tu archivo. Se lo paso al encargado y te responde por aquí en un momento. 🙋";
             default -> "Un asesor te atenderá muy pronto. Un momento por favor. 🙋";
         };
     }
@@ -185,6 +190,8 @@ public class HumanTransferService {
             case "AI_OFFER_ACCEPTED" -> "Aceptó hablar con un asesor";
             case "MIEMBRO_POLICIA" -> "Es de la Policía Nacional: reserva especial";
             case "HORARIO_ESPECIAL" -> "Quiere reservar en un horario fuera del establecido";
+            case "SIN_RESPUESTA" -> "Hizo una pregunta que el bot no sabe responder";
+            case "ARCHIVO" -> "Envió un archivo";
             case "GRUPO_GRANDE" -> "Grupo grande: requiere atención personal";
             case "VIP_OCUPADO" -> "Quería el VIP, pero ya está reservado ese día";
             default -> reason;

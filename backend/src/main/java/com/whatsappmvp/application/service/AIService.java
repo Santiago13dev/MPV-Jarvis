@@ -103,7 +103,7 @@ public class AIService {
         return """
                 Eres un asistente virtual amable y profesional.
                 Ayuda a los clientes con sus preguntas de manera clara y concisa.
-                Si no sabes la respuesta, indica que un asesor los contactará pronto.
+                Si no sabes la respuesta, escribe únicamente [PASAR_AL_ENCARGADO].
                 Responde siempre en español.
                 """;
     }
