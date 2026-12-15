@@ -80,6 +80,8 @@ public class MessageProcessingService {
     private final ReservationConversationService reservationConversation;
     private final TransactionTemplate transactionTemplate;
     private final com.whatsappmvp.application.owner.OwnerRelayService ownerRelay;
+    private final com.whatsappmvp.infrastructure.client.TranscriptionClient transcriptionClient;
+    private final com.whatsappmvp.application.owner.ReviewService reviewService;
 
     /**
      * Punto de entrada principal — llamado por WebhookController.
@@ -102,6 +104,29 @@ public class MessageProcessingService {
     public void processIncomingMessage(String phone, String remoteJid, String displayName, String content,
                                        String waMessageId, MessageType messageType,
                                        String mediaBase64, String mediaMimeType) {
+        // Nota de voz: se pasa a texto ANTES de todo y desde ahí se procesa como un mensaje escrito
+        // (reservas, FAQ, IA...). Se hace fuera del lock: la transcripción tarda 1-2 s.
+        boolean voiceNote = false;
+        if (messageType == MessageType.AUDIO && mediaBase64 != null && !mediaBase64.isBlank()) {
+            try {
+                var text = transcriptionClient.transcribe(java.util.Base64.getDecoder().decode(mediaBase64), mediaMimeType);
+                if (text.isPresent()) {
+                    content = text.get();
+                    messageType = MessageType.TEXT;
+                    mediaBase64 = null;
+                    mediaMimeType = null;
+                    voiceNote = true;
+                }
+            } catch (Exception e) {
+                log.warn("[Pipeline] Nota de voz no transcrita: {}", e.getMessage());
+            }
+        }
+        final String fContent = content;
+        final MessageType fType = messageType;
+        final String fMedia = mediaBase64;
+        final String fMime = mediaMimeType;
+        final boolean fVoice = voiceNote;
+
         // Serializar por número de teléfono — evita race conditions
         Object lock = phoneLocks.computeIfAbsent(phone, k -> new Object());
         List<PendingSend> pendingSends;
@@ -113,8 +138,8 @@ public class MessageProcessingService {
         synchronized (lock) {
             pendingSends = new ArrayList<>();
             transactionTemplate.executeWithoutResult(status -> {
-                processMessageInTransaction(phone, remoteJid, displayName, content, waMessageId, messageType,
-                        mediaBase64, mediaMimeType, pendingSends);
+                processMessageInTransaction(phone, remoteJid, displayName, fContent, waMessageId, fType,
+                        fMedia, fMime, fVoice, pendingSends);
             });
         }
         // ← Lock SUELTO. Otro mensaje del mismo teléfono puede empezar a procesar
@@ -194,7 +219,7 @@ public class MessageProcessingService {
 
     private void processMessageInTransaction(String phone, String remoteJid, String displayName, String content,
                                               String waMessageId, MessageType messageType,
-                                              String mediaBase64, String mediaMimeType,
+                                              String mediaBase64, String mediaMimeType, boolean voiceNote,
                                               List<PendingSend> pendingSends) {
         log.info("[Pipeline] Processing message from: {} | type: {} | content: '{}'",
                 phone, messageType, content != null ? content.substring(0, Math.min(50, content.length())) : "");
@@ -247,8 +272,9 @@ public class MessageProcessingService {
         }
 
         // ── PASO 4: Persistir mensaje INBOUND ─────────────────────────────────
+        // Nota de voz transcrita: en el panel se ve con 🎤 para saber que fue un audio
         MessageEntity inboundMessage = persistMessage(conversation, waMessageId,
-                MessageDirection.INBOUND, content, messageType, null, 0);
+                MessageDirection.INBOUND, voiceNote ? "🎤 " + content : content, messageType, null, 0);
 
         // ¿Es el primer mensaje de este contacto (aunque la conversación se haya recreado)?
         // Así un "Hola" posterior no vuelve a mandar ubicación + bienvenida completa.
@@ -280,7 +306,7 @@ public class MessageProcessingService {
             log.info("[Pipeline] Conversation {} is in HUMAN_TAKEOVER — skipping automation", conversation.getId());
             // El dueño atiende por WhatsApp: le llega lo que el cliente sigue escribiendo
             try {
-                ownerRelay.forwardCustomerMessage(conversation, content, messageType);
+                ownerRelay.forwardCustomerMessage(conversation, voiceNote ? "🎤 " + content : content, messageType);
             } catch (Exception e) {
                 log.warn("[Pipeline] No se pudo reenviar al dueño: {}", e.getMessage());
             }
@@ -288,6 +314,16 @@ public class MessageProcessingService {
         }
 
         String normalizedContent = content != null ? content.trim().toLowerCase() : "";
+
+        // ── PASO 5.4: Respuesta a la encuesta de reseña (día siguiente a la visita) ──
+        // Si el mensaje no es una calificación, la encuesta se olvida y el mensaje sigue el flujo normal.
+        if (reviewService.isWaitingForReview(conversation)) {
+            var reviewReply = reviewService.handleAnswer(conversation, content);
+            if (reviewReply.isPresent()) {
+                sendAndPersistResponse(conversation, remoteJid, reviewReply.get(), ProcessedBy.SYSTEM, 0, pendingSends);
+                return;
+            }
+        }
 
         // ── PASO 5.45: Responder a oferta de asesor ──────────────────────────
         // Si la IA ofreció conectar con asesor y el cliente dice "si", ejecutar transferencia real
@@ -412,7 +448,10 @@ public class MessageProcessingService {
         // Solo procesar texto automáticamente (imágenes, docs, etc. → derivar a humano)
         // UNKNOWN con contenido de texto se procesa como texto (puede ser respuesta a mensaje)
         if (messageType != null && messageType != MessageType.TEXT && messageType != MessageType.UNKNOWN) {
-            String response = "📎 Recibí tu archivo. Un asesor lo revisará y te responderá pronto. 😊";
+            // Una nota de voz llega aquí solo si no se pudo transcribir (muy larga, sin voz, IA caída)
+            String response = messageType == MessageType.AUDIO
+                    ? "🎤 No alcancé a entender tu nota de voz. ¿Me lo escribes, por favor?"
+                    : "📎 Recibí tu archivo. Un asesor lo revisará y te responderá pronto. 😊";
             sendAndPersistResponse(conversation, remoteJid, response, ProcessedBy.SYSTEM, 0, pendingSends);
             return;
         }

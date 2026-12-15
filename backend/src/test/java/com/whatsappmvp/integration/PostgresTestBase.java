@@ -41,5 +41,6 @@ public abstract class PostgresTestBase {
         registry.add("app.reservations.expiration-interval-ms", () -> "3600000");
         // Los recordatorios automáticos tampoco: se prueban llamando sendRemindersFor()
         registry.add("app.reminders.enabled", () -> "false");
+        registry.add("app.reviews.enabled", () -> "false");
     }
 }

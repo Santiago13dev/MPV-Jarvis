@@ -1,349 +1,166 @@
 import { Component } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { AuthUser } from '../../core/models/models';
 
+/** Rutas que viven dentro de "Ajustes": el menú marca Ajustes como activo en todas ellas. */
+const SETTINGS_ROUTES = ['/ajustes', '/whatsapp', '/faqs', '/config', '/metricas'];
+
+/**
+ * Menú principal. Solo 4 opciones con nombres simples para que cualquier persona lo entienda:
+ * Hoy · Chats · Reservas · Ajustes. En el computador va a la izquierda; en el celular, abajo.
+ */
 @Component({
   selector: 'app-sidebar',
   template: `
-    <!-- ============ SIDEBAR DESKTOP/TABLET ============ -->
+    <!-- Computador -->
     <aside class="sidebar">
-
-      <!-- Brand -->
       <div class="brand">
-        <span class="brand-icon">💬</span>
-        <span class="brand-name">WA Dashboard</span>
+        <span class="brand-mark">B</span>
+        <span class="brand-text">
+          <span class="brand-name">Bendito Chicharrón</span>
+          <span class="brand-sub">Panel del restaurante</span>
+        </span>
       </div>
 
-      <!-- Nav links -->
       <nav class="nav">
-        <a routerLink="/dashboard"     routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">📊</span>
-          <span class="nav-label">Dashboard</span>
-        </a>
-        <a routerLink="/whatsapp"      routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">📱</span>
-          <span class="nav-label">WhatsApp</span>
-        </a>
-        <a routerLink="/conversations" routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">💬</span>
-          <span class="nav-label">Conversaciones</span>
-        </a>
-        <a routerLink="/reservations"  routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">📅</span>
-          <span class="nav-label">Reservas</span>
-        </a>
-        <a routerLink="/faqs"          routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">❓</span>
-          <span class="nav-label">FAQs</span>
-        </a>
-        <a routerLink="/config"        routerLinkActive="active" class="nav-item">
-          <span class="nav-icon">⚙️</span>
-          <span class="nav-label">Configuración</span>
+        <a *ngFor="let item of items" [routerLink]="item.link" class="nav-item"
+           [class.active]="isActive(item.link)">
+          <app-icon [name]="item.icon" [size]="22"></app-icon>
+          <span class="nav-text">
+            <span class="nav-label">{{ item.label }}</span>
+            <span class="nav-hint">{{ item.hint }}</span>
+          </span>
         </a>
       </nav>
 
-      <!-- Footer -->
       <div class="sidebar-footer">
-        <div class="user-info">
-          <div class="user-avatar">{{ userInitial }}</div>
-          <div class="user-details">
-            <div class="user-name">{{ user?.fullName }}</div>
-            <div class="user-role text-xs text-muted">{{ user?.role }}</div>
-          </div>
-        </div>
-        <button class="btn btn-ghost btn-icon" (click)="logout()" title="Cerrar sesión">
-          🚪
-        </button>
-      </div>
-
-    </aside>
-
-    <!-- ============ BOTTOM NAV MOBILE ============ -->
-    <nav class="mobile-bottom-nav">
-      <a routerLink="/dashboard" routerLinkActive="active" class="mnav-item" (click)="closeMore()">
-        <span class="mnav-icon">📊</span>
-        <span class="mnav-label">Inicio</span>
-      </a>
-      <a routerLink="/whatsapp" routerLinkActive="active" class="mnav-item" (click)="closeMore()">
-        <span class="mnav-icon">📱</span>
-        <span class="mnav-label">WhatsApp</span>
-      </a>
-      <a routerLink="/conversations" routerLinkActive="active" class="mnav-item" (click)="closeMore()">
-        <span class="mnav-icon">💬</span>
-        <span class="mnav-label">Chats</span>
-      </a>
-      <a routerLink="/reservations" routerLinkActive="active" class="mnav-item" (click)="closeMore()">
-        <span class="mnav-icon">📅</span>
-        <span class="mnav-label">Reservas</span>
-      </a>
-      <button type="button" class="mnav-item mnav-more" [class.active]="moreOpen" (click)="toggleMore()">
-        <span class="mnav-icon">☰</span>
-        <span class="mnav-label">Más</span>
-      </button>
-    </nav>
-
-    <!-- Backdrop + hoja inferior con el resto de opciones -->
-    <div class="more-backdrop" *ngIf="moreOpen" (click)="closeMore()"></div>
-    <div class="more-sheet" [class.open]="moreOpen">
-      <div class="more-handle"></div>
-
-      <div class="more-user">
         <div class="user-avatar">{{ userInitial }}</div>
         <div class="user-details">
-          <div class="user-name">{{ user?.fullName }}</div>
-          <div class="user-role text-xs text-muted">{{ user?.role }}</div>
+          <div class="user-name">{{ user?.fullName || 'Administrador' }}</div>
+          <button class="logout" type="button" (click)="logout()">Cerrar sesión</button>
         </div>
       </div>
+    </aside>
 
-      <a routerLink="/faqs" routerLinkActive="active" class="more-link" (click)="closeMore()">
-        <span class="nav-icon">❓</span> FAQs
+    <!-- Celular -->
+    <nav class="mobile-nav">
+      <a *ngFor="let item of items" [routerLink]="item.link" class="mnav-item" [class.active]="isActive(item.link)">
+        <span class="mnav-pill"><app-icon [name]="item.icon" [size]="22"></app-icon></span>
+        <span class="mnav-label">{{ item.label }}</span>
       </a>
-      <a routerLink="/config" routerLinkActive="active" class="more-link" (click)="closeMore()">
-        <span class="nav-icon">⚙️</span> Configuración
-      </a>
-      <button type="button" class="more-link more-logout" (click)="logout()">
-        <span class="nav-icon">🚪</span> Cerrar sesión
-      </button>
-    </div>
+    </nav>
   `,
   styles: [`
+    /* El host se estira a lo alto del layout para que la barra lateral llegue hasta abajo */
+    :host { display: flex; flex-shrink: 0; }
+
     .sidebar {
       width: var(--sidebar-width);
-      background: var(--color-bg-surface);
+      background: var(--color-bg-card);
       border-right: 1px solid var(--color-border);
-      display: flex;
-      flex-direction: column;
-      padding: var(--spacing-md);
-      flex-shrink: 0;
-      overflow: hidden;
+      display: flex; flex-direction: column;
+      padding: 20px 14px;
     }
+    @media (max-width: 767px) { .sidebar { display: none; } }
 
-    /* En móvil la sidebar lateral desaparece: la navegación vive en la bottom nav */
-    @media (max-width: 767px) {
-      .sidebar { display: none; }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 22px; }
+    .brand-mark {
+      width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0; display: grid; place-items: center;
+      background: linear-gradient(140deg, #E46A3B, #B5431F); color: #fff;
+      font-family: var(--font-display); font-size: 24px; font-weight: 700;
+      box-shadow: 0 6px 16px rgba(181, 67, 31, 0.3);
     }
+    .brand-text { display: flex; flex-direction: column; min-width: 0; }
+    .brand-name { font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--color-brown); line-height: 1.15; }
+    .brand-sub { font-size: 12px; color: var(--color-text-muted); }
 
-    /* Brand */
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-sm);
-      padding: var(--spacing-md) var(--spacing-sm);
-      margin-bottom: var(--spacing-lg);
-      border-bottom: 1px solid var(--color-border);
-      padding-bottom: var(--spacing-lg);
-    }
-    .brand-icon { font-size: 28px; }
-    .brand-name {
-      font-size: var(--font-size-lg);
-      font-weight: 700;
-      color: var(--color-primary);
-      white-space: nowrap;
-    }
-
-    /* Nav */
-    .nav {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
+    .nav { flex: 1; display: flex; flex-direction: column; gap: 4px; }
     .nav-item {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-sm);
-      padding: 10px var(--spacing-md);
-      border-radius: var(--radius-md);
-      color: var(--color-text-secondary);
-      font-size: var(--font-size-md);
-      font-weight: 500;
-      text-decoration: none;
-      transition: all var(--transition-fast);
-      cursor: pointer;
-
-      .nav-icon { font-size: 18px; width: 24px; text-align: center; }
-      .nav-label { white-space: nowrap; }
-
-      &:hover {
-        background: var(--color-bg-hover);
-        color: var(--color-text-primary);
-        text-decoration: none;
-      }
+      display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px;
+      color: var(--color-text-secondary); text-decoration: none !important;
+      transition: background .15s, color .15s;
+      app-icon { color: var(--color-text-muted); }
+      &:hover { background: var(--color-bg); color: var(--color-text-primary); }
       &.active {
-        background: rgba(232, 132, 92, 0.12);
-        color: var(--color-primary);
-        font-weight: 600;
-        border-left: 3px solid var(--color-primary);
-        padding-left: calc(var(--spacing-md) - 3px);
+        background: var(--color-primary-light); color: var(--color-primary-dark);
+        app-icon { color: var(--color-primary); }
+        .nav-hint { color: var(--color-primary-dark); opacity: .75; }
       }
     }
+    .nav-text { display: flex; flex-direction: column; min-width: 0; }
+    .nav-label { font-size: 15px; font-weight: 600; }
+    .nav-hint { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    /* Footer */
     .sidebar-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--spacing-sm);
+      display: flex; align-items: center; gap: 12px; padding: 14px 10px 0; margin-top: 12px;
       border-top: 1px solid var(--color-border);
-      padding-top: var(--spacing-md);
-      margin-top: var(--spacing-md);
-    }
-    .user-info {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-sm);
-      min-width: 0;
     }
     .user-avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: rgba(232, 132, 92, 0.15);
-      color: var(--color-primary);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: var(--font-size-md);
-      flex-shrink: 0;
+      width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+      background: var(--color-bg-input); color: var(--color-brown); font-weight: 700;
     }
     .user-details { min-width: 0; }
-    .user-name {
-      font-size: var(--font-size-sm);
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .user-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .logout {
+      border: none; background: none; padding: 0; cursor: pointer; font-family: inherit;
+      font-size: 12px; color: var(--color-text-muted); text-decoration: underline;
+      &:hover { color: var(--color-error); }
     }
 
-    /* ============ BOTTOM NAV (mobile) ============ */
-    .mobile-bottom-nav {
-      display: none;
-    }
-
+    /* ── Celular: barra inferior de 4 botones grandes ── */
+    .mobile-nav { display: none; }
     @media (max-width: 767px) {
-      .mobile-bottom-nav {
-        display: flex;
-        position: fixed;
-        left: 0; right: 0; bottom: 0;
-        z-index: 200;
+      .mobile-nav {
+        display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
         height: calc(var(--bottom-nav-height) + var(--safe-bottom));
-        padding-bottom: var(--safe-bottom);
-        background: var(--color-bg-surface);
+        padding: 6px 8px var(--safe-bottom);
+        background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px);
         border-top: 1px solid var(--color-border);
-        box-shadow: 0 -4px 16px rgba(45,27,14,0.08);
+        box-shadow: 0 -6px 20px rgba(43, 27, 16, 0.06);
       }
       .mnav-item {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-        border: none;
-        background: transparent;
-        color: var(--color-text-secondary);
-        font-family: var(--font-family);
-        text-decoration: none;
-        cursor: pointer;
-        min-height: 44px;
-
-        .mnav-icon { font-size: 19px; line-height: 1; }
-        .mnav-label { font-size: 10px; font-weight: 600; }
-
-        &.active {
-          color: var(--color-primary);
-        }
-        &:active { background: var(--color-bg-hover); }
+        flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        color: var(--color-text-secondary); text-decoration: none !important; min-height: 48px;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .mnav-pill {
+        width: 56px; height: 30px; border-radius: 999px; display: grid; place-items: center;
+        transition: background .15s;
+      }
+      .mnav-label { font-size: 12px; font-weight: 600; }
+      .mnav-item.active {
+        color: var(--color-primary-dark);
+        .mnav-pill { background: var(--color-primary-light); color: var(--color-primary); }
       }
     }
-
-    /* ============ SHEET "Más" (mobile) ============ */
-    .more-backdrop {
-      display: none;
-    }
-    .more-sheet { display: none; }
-
-    @media (max-width: 767px) {
-      .more-backdrop {
-        display: block;
-        position: fixed;
-        inset: 0;
-        background: rgba(45,27,14,0.45);
-        z-index: 300;
-        animation: fadeIn var(--transition-md) ease;
-      }
-
-      .more-sheet {
-        display: flex;
-        flex-direction: column;
-        position: fixed;
-        left: 0; right: 0; bottom: 0;
-        z-index: 301;
-        background: var(--color-bg-card);
-        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-        padding: var(--spacing-sm) var(--spacing-lg) calc(var(--spacing-lg) + var(--safe-bottom));
-        box-shadow: var(--shadow-lg);
-        transform: translateY(100%);
-        transition: transform var(--transition-md);
-
-        &.open { transform: translateY(0); }
-      }
-
-      .more-handle {
-        width: 40px; height: 4px; border-radius: var(--radius-full);
-        background: var(--color-border);
-        margin: var(--spacing-sm) auto var(--spacing-md);
-      }
-
-      .more-user {
-        display: flex; align-items: center; gap: var(--spacing-sm);
-        padding-bottom: var(--spacing-md);
-        margin-bottom: var(--spacing-sm);
-        border-bottom: 1px solid var(--color-border);
-      }
-
-      .more-link {
-        display: flex; align-items: center; gap: var(--spacing-md);
-        padding: 14px var(--spacing-sm);
-        font-size: var(--font-size-md);
-        font-weight: 500;
-        color: var(--color-text-primary);
-        text-decoration: none;
-        border: none;
-        background: transparent;
-        width: 100%;
-        text-align: left;
-        border-radius: var(--radius-md);
-        cursor: pointer;
-
-        .nav-icon { font-size: 18px; width: 24px; text-align: center; }
-
-        &:active { background: var(--color-bg-hover); }
-        &.active { color: var(--color-primary); font-weight: 600; }
-      }
-      .more-logout { color: var(--color-error); }
-    }
-
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   `]
 })
 export class SidebarComponent {
   user: AuthUser | null;
   userInitial: string;
-  moreOpen = false;
+  private url = '';
 
-  constructor(private authService: AuthService) {
+  readonly items = [
+    { link: '/dashboard',     icon: 'home',     label: 'Hoy',      hint: 'Lo que pasa hoy' },
+    { link: '/conversations', icon: 'chat',     label: 'Chats',    hint: 'Mensajes de clientes' },
+    { link: '/reservations',  icon: 'calendar', label: 'Reservas', hint: 'Todas las reservas' },
+    { link: '/ajustes',       icon: 'settings', label: 'Ajustes',  hint: 'Conexión y datos' },
+  ];
+
+  constructor(private authService: AuthService, private router: Router) {
     this.user = this.authService.getCurrentUser();
     this.userInitial = (this.user?.fullName || 'A').charAt(0).toUpperCase();
+    this.url = this.router.url;
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd))
+      .subscribe(e => this.url = (e as NavigationEnd).urlAfterRedirects);
   }
 
-  toggleMore(): void {
-    this.moreOpen = !this.moreOpen;
-  }
-
-  closeMore(): void {
-    this.moreOpen = false;
+  isActive(link: string): boolean {
+    const path = this.url.split('?')[0];
+    if (link === '/ajustes') return SETTINGS_ROUTES.some(r => path === r || path.startsWith(r + '/'));
+    return path === link || path.startsWith(link + '/');
   }
 
   logout(): void {

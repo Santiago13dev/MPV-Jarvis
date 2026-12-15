@@ -280,7 +280,9 @@ docker logs wamvp_whatsapp --tail 20
 - `V35__push_subscriptions.sql` — suscripciones Web Push del dashboard.
 - `V36__owner_whatsapp_mode.sql` — modo dueño: `conversations.handoff_number` + secuencia,
   `business_config.owner_active_conversation_id`, `reservations.reminder_sent_at`,
-  `reservation_drafts.off_hours_attempts` (última migración; solo agrega columnas).
+  `reservation_drafts.off_hours_attempts` (solo agrega columnas).
+- `V37__reviews.sql` — reseñas: `reservations.review_requested_at/review_rating/review_comment/attended`,
+  `business_config.google_review_url` (última migración; solo agrega columnas).
 
 ### Key Tables
 - `conversations` → `pending_action` (VARCHAR 50) y `pending_action_data` (TEXT/JSON). Hoy solo se usa para `HUMAN_TRANSFER_OFFERED`
@@ -355,10 +357,36 @@ docker logs wamvp_whatsapp --tail 20
 - `backend/src/main/resources/system-prompt.txt` — System prompt for "La Montaña del Bendito Chicharrón"
 - `backend/src/main/java/com/whatsappmvp/application/owner/` — modo dueño por WhatsApp (`OwnerRelayService`,
   `OwnerDigestService`, `OwnerScheduledJobs`, `OwnerText`)
-- `backend/src/main/resources/db/migration/V36__owner_whatsapp_mode.sql` — Latest migration
+- `backend/src/main/resources/db/migration/V37__reviews.sql` — Latest migration
 - `scripts/seed_faqs_full.py` — carga/actualiza las 73 FAQs oficiales de respaldo en local (idempotente)
 
 ### Angular Frontend
+
+**Rediseño 2026-12-15 (marca Bendito Chicharrón, pensado para el celular del dueño):**
+- Paleta en `src/styles/styles.scss`: terracota `--color-primary #D9542B`, mostaza `--color-accent`, verde
+  `--color-forest`, café `--color-brown`, fondo crema; títulos con `--font-display` (Fraunces) y texto Inter.
+- `shared/icon.component.ts` (`<app-icon name="calendar">`): íconos SVG de trazo (Lucide, ISC) en vez de emojis.
+- Inicio = **"Hoy"** (`features/today/today.component.ts`, ruta `/dashboard`): saludo, resumen (reservas hoy,
+  personas, mañana, promedio de reseñas), "Necesita tu atención" (chats en `HUMAN_TAKEOVER` con su Chat #N y
+  comprobantes por revisar con Ver / Aprobar / Rechazar), reservas de hoy agrupadas por hora (VIP, celebración,
+  estado, botón de WhatsApp solo para celulares colombianos reales, confirmar si está sin pagar) y últimas reseñas.
+  Se refresca solo con eventos del WebSocket (debounce 2,5 s). Alerta roja si WhatsApp no está conectado.
+  Backend: `GET /api/today` (`TodayController`, todo en una petición).
+- Las métricas técnicas viejas pasaron a `/metricas` ("Métricas del bot", enlace al final de "Hoy" y en "Más").
+- Budget `anyComponentStyle` subido a 10/16 kb e `initial` a 700 kb (warning).
+- Para ver el panel sin backend: build de producción y Playwright con `page.route('**/api/**')` devolviendo JSON
+  de ejemplo y un JWT falso con `exp` futuro en `localStorage.wa_access_token`. Ojo: con `inlineCritical` la hoja
+  global carga con `media=print` + `onload`; en capturas headless forzar `link.media='all'`.
+- **Rediseño premium (2026-12-15, 2ª pasada)**: kit global `ui-*` en `styles.scss` (`ui-btn`, `ui-pill`, `ui-seg`,
+  `ui-chip`, `ui-search`, `ui-field`, `ui-sheet` = ventana que sube desde abajo, `ui-toast`, `ui-empty`). Ninguna pantalla
+  usa `window.confirm/prompt`: todo se confirma en una `ui-sheet` con motivos ya escritos. Pantallas reescritas en
+  lenguaje sencillo: Chats (lista estilo WhatsApp con "Te están esperando" arriba; vista previa del último mensaje vía
+  campos `@Transient` `lastMessagePreview/Direction/By` que llena `ConversationController.fillPreviews`), conversación
+  (`GET /api/conversations/{id}` nuevo; "El bot está respondiendo / Estás atendiendo tú"; escribir pausa el bot),
+  Reservas (filtros rápidos, agrupadas por día, Cupos, Precios y horarios), Respuestas del bot (FAQs como tarjetas con
+  interruptor), Datos del restaurante (solo campos que usa el backend: dueño, saludo, reseñas, nombre, avanzadas;
+  se quitaron horario laboral y mensaje fuera de horario porque el bot atiende 24/7), Conexión de WhatsApp y Cómo va el bot.
+  En el celular el `h1` de cada página se oculta (el título ya está en la barra de arriba).
 - `frontend/src/app/features/whatsapp/whatsapp-status.component.ts` — QR display + "Reiniciar sesión" button
 - `frontend/src/app/features/reservations/reservations.component.ts` — Dashboard de reservas (buscar, crear, confirmar, cancelar, recibos, disponibilidad del día, configuración)
 - `frontend/src/app/core/services/api.service.ts` — `resetWhatsapp()` + todo el API de reservas (`search/create/update/confirm/cancel/rejectReceipt/uploadReceipt/stats/day-availability/configuration`)
@@ -552,6 +580,28 @@ WhatsApp manda el número real en `senderPhone` (de `key.senderPn` / `remoteJidA
 - Resumen de la mañana al dueño a las 7:30 (`OWNER_MORNING_SUMMARY_CRON`), solo si hay reservas o chats esperando.
 
 Tests: `OwnerTextTest` (unit) y `OwnerWhatsAppModeIntegrationTest` (Postgres + WhatsApp simulado).
+
+### Notas de voz, reseñas y reporte semanal (2026-12-15)
+
+- **Notas de voz**: `whatsapp-service` descarga los audios de hasta 3 min (`MAX_AUDIO_SECONDS`) y los manda en
+  `mediaBase64`. `MessageProcessingService` los transcribe con `TranscriptionClient` (Whisper en Groq,
+  `POST {AI_BASE_URL}/audio/transcriptions`, modelo `AI_TRANSCRIPTION_MODEL` = `whisper-large-v3-turbo`, misma
+  `GROQ_API_KEY`) **antes** del lock y los procesa como TEXT; en el panel quedan como "🎤 texto". Si no se
+  pudo transcribir, el bot pide que lo escriba. `TRANSCRIPTION_ENABLED=false` lo apaga.
+- **Reseñas** (`ReviewService`, V37): de 11:00 a 19:00 (cada 15 min) se le envía una encuesta a cada reserva
+  CONFIRMED de **ayer** que tenga chat y no esté en `HUMAN_TAKEOVER` ni esperando otra respuesta
+  (`pending_action = REVIEW_REQUESTED`, `{"reservationId": ...}`). 4-5 ⭐ → enlace de Google
+  (`business_config.google_review_url`, campo en el panel, debe ser https). 1-3 ⭐ → pregunta qué pasó
+  (`REVIEW_COMMENT`) y avisa al dueño con la calificación y luego con el comentario. "No pude ir" →
+  `reservations.attended = false`. Cualquier otro mensaje descarta la encuesta y sigue el pipeline (PASO 5.4).
+  La encuesta caduca a los 3 días. `REVIEWS_ENABLED=false` lo apaga.
+- **Reporte semanal** (`OwnerDigestService.weeklyReport`): lunes 8:05 (`OWNER_WEEKLY_REPORT_CRON`) y con
+  `#semana`: reservas, personas, VIP, celebraciones, pagado, canceladas, vencidas, no llegaron, calificaciones
+  y hasta 6 preguntas de clientes que terminaron respondidas por la IA (`MessageJpaRepository.findQuestionsAnsweredByAi`)
+  para agregarlas como FAQ.
+
+Tests: `ReviewServiceTest` (unit) + casos de reseña en `OwnerWhatsAppModeIntegrationTest` + notas de voz en
+`MessageProcessingServiceTest`.
 
 ---
 

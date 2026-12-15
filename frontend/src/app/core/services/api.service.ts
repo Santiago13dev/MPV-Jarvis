@@ -8,7 +8,7 @@ import {
   BusinessHours, WhatsappSession, DailyMetrics,
   Reservation, ReservationRequest, ReservationUpdate, ReservationFilter, ReservationStats,
   SlotAvailability, ReservationReceipt, ReservationSettings, CapacityRule, ReservationBlock,
-  DashboardMetrics
+  DashboardMetrics, TodaySummary
 } from '../models/models';
 
 @Injectable({ providedIn: 'root' })
@@ -26,7 +26,11 @@ export class ApiService {
     return this.http.get<ApiResponse<Page<Conversation>>>(`${this.base}/conversations`, { params });
   }
 
-  getMessages(conversationId: string, page = 0, size = 50):
+  getConversation(id: string): Observable<ApiResponse<Conversation>> {
+    return this.http.get<ApiResponse<Conversation>>(`${this.base}/conversations/${id}`);
+  }
+
+  getMessages(conversationId: string, page = 0, size = 300):
       Observable<ApiResponse<Page<Message>>> {
     return this.http.get<ApiResponse<Page<Message>>>(
       `${this.base}/conversations/${conversationId}/messages`,
@@ -118,6 +122,11 @@ export class ApiService {
   }
 
   // ── Metrics ─────────────────────────────────────────────────
+  /** Pantalla de inicio "Hoy": reservas del día, pendientes y reseñas en una sola petición. */
+  getToday(): Observable<ApiResponse<TodaySummary>> {
+    return this.http.get<ApiResponse<TodaySummary>>(`${this.base}/today`);
+  }
+
   getMetricsSummary(): Observable<ApiResponse<DashboardMetrics>> {
     return this.http.get<ApiResponse<DashboardMetrics>>(`${this.base}/metrics/summary`);
   }

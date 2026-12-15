@@ -75,6 +75,10 @@ class OwnerWhatsAppModeIntegrationTest extends PostgresTestBase {
     @Autowired ReservationService reservationService;
     @Autowired ReservationJpaRepository reservations;
     @Autowired com.whatsappmvp.application.owner.OwnerScheduledJobs jobs;
+    @Autowired com.whatsappmvp.application.owner.ReviewService reviewService;
+    @Autowired com.whatsappmvp.application.owner.OwnerDigestService digest;
+    @Autowired com.whatsappmvp.adapter.in.web.TodayController todayController;
+    @Autowired com.whatsappmvp.adapter.in.web.ConversationController conversationController;
 
     @BeforeEach
     void ownerConfigured() {
@@ -250,6 +254,120 @@ class OwnerWhatsAppModeIntegrationTest extends PostgresTestBase {
 
         // Una sola vez: la siguiente pasada no lo repite
         assertThat(jobs.sendRemindersFor(saturday)).isZero();
+    }
+
+    /** Cliente con chat y una reserva confirmada (gratis) para ese sábado. */
+    private ReservationEntityAndChat visited(String name, int weeksAhead) {
+        LocalDate saturday = LocalDate.now(ZoneId.of("America/Bogota")).plusDays(1)
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).plusWeeks(weeksAhead);
+        ConversationEntity conv = customer(name, "gracias");
+        String phone = conv.getContact().getPhone();
+        var r = reservationService.create(new ReservationService.CreateCommand(name, phone, null,
+                ReservationType.NORMAL, saturday, LocalTime.of(12, 0), 4, null, conv.getId(), UUID.randomUUID().toString(),
+                CelebrationType.NONE, 0, null, Actor.admin("test"))).reservation();
+        return new ReservationEntityAndChat(r.getId(), conv, saturday);
+    }
+
+    private record ReservationEntityAndChat(UUID reservationId, ConversationEntity conv, LocalDate date) {}
+
+    private java.util.Optional<String> customerAnswers(ConversationEntity conv, String text) {
+        return tx.execute(s -> reviewService.handleAnswer(conversations.findWithContactById(conv.getId()).orElseThrow(), text));
+    }
+
+    @Test
+    void aHappyCustomerIsAskedForAGoogleReview() {
+        var cfg = configs.findFirstByOrderByCreatedAtAsc().orElseThrow();
+        cfg.setGoogleReviewUrl("https://g.page/r/bendito/review");
+        configs.save(cfg);
+        var v = visited("Valentina", 49);
+        reset(whatsApp);
+
+        assertThat(reviewService.requestReviewsFor(v.date())).isEqualTo(1);
+        verify(whatsApp).sendPoll(eq(v.conv().getRemoteJid()), argThat(q -> q.contains("¿Cómo te fue ayer")),
+                argThat(o -> o.size() == 5 && o.get(4).equals("No pude ir")), eq(1));
+        assertThat(conversations.findById(v.conv().getId()).orElseThrow().getPendingAction()).isEqualTo("REVIEW_REQUESTED");
+        assertThat(reviewService.requestReviewsFor(v.date())).isZero();   // una sola vez
+
+        assertThat(customerAnswers(v.conv(), "⭐⭐⭐⭐⭐ Excelente")).hasValueSatisfying(t ->
+                assertThat(t).contains("reseña en Google").contains("https://g.page/r/bendito/review"));
+        var r = reservations.findById(v.reservationId()).orElseThrow();
+        assertThat(r.getReviewRating()).isEqualTo((short) 5);
+        assertThat(conversations.findById(v.conv().getId()).orElseThrow().getPendingAction()).isNull();
+    }
+
+    @Test
+    void anUnhappyCustomerIsHeardAndTheOwnerGetsTheComplaintNotGoogle() {
+        var v = visited("Mateo", 50);
+        reviewService.requestReviewsFor(v.date());
+        reset(whatsApp);
+
+        assertThat(customerAnswers(v.conv(), "⭐⭐ Mala")).hasValueSatisfying(t ->
+                assertThat(t).contains("¿Nos cuentas qué pasó?").doesNotContain("Google"));
+        assertThat(lastTextTo(OWNER_JID)).contains("Calificación 2/5").contains("Mateo");
+
+        assertThat(customerAnswers(v.conv(), "La comida llegó fría")).hasValueSatisfying(t ->
+                assertThat(t).contains("encargado"));
+        assertThat(lastTextTo(OWNER_JID)).contains("La comida llegó fría");
+        assertThat(reservations.findById(v.reservationId()).orElseThrow().getReviewComment()).isEqualTo("La comida llegó fría");
+
+        // Y aparece en el reporte semanal
+        assertThat(digest.weeklyReport(v.date(), v.date())).contains("Calificaciones: ").contains("con 3 o menos");
+    }
+
+    @Test
+    void ifTheCustomerWritesSomethingElseTheSurveyIsDroppedAndTheBotAnswersNormally() {
+        var v = visited("Lucía", 51);
+        reviewService.requestReviewsFor(v.date());
+
+        assertThat(customerAnswers(v.conv(), "quiero reservar otra vez para el sábado")).isEmpty();
+        assertThat(conversations.findById(v.conv().getId()).orElseThrow().getPendingAction()).isNull();
+    }
+
+    @Test
+    void noShowsAreRecordedForTheWeeklyReport() {
+        var v = visited("Andrés", 52);
+        reviewService.requestReviewsFor(v.date());
+
+        assertThat(customerAnswers(v.conv(), "No pude ir")).hasValueSatisfying(t -> assertThat(t).contains("otra ocasión"));
+        assertThat(reservations.findById(v.reservationId()).orElseThrow().getAttended()).isFalse();
+        assertThat(digest.weeklyReport(v.date(), v.date())).contains("No llegaron");
+    }
+
+    @Test
+    void theTodayScreenBringsWaitingChatsAndRatingsInOneCall() {
+        ConversationEntity waiting = transfer(customer("Carolina", "necesito un asesor"), "KEYWORD", "necesito un asesor");
+        var v = visited("Esteban", 53);
+        reviewService.requestReviewsFor(v.date());
+        customerAnswers(v.conv(), "5");
+
+        var body = todayController.today().getBody().getData();
+
+        assertThat(body.waitingChats()).anySatisfy(c -> {
+            assertThat(c.conversationId()).isEqualTo(waiting.getId());
+            assertThat(c.handoffNumber()).isEqualTo(waiting.getHandoffNumber());
+            assertThat(c.name()).isEqualTo("Carolina");
+        });
+        assertThat(body.tomorrow()).isNotNull();
+        assertThat(body.reservations()).isNotNull();
+    }
+
+    @Test
+    void theChatListShowsTheLastMessageOfEachChat() {
+        ConversationEntity conv = customer("Lucía", "hola");
+        messages.save(MessageEntity.builder().conversation(conv).direction(MessageDirection.OUTBOUND)
+                .content("¡Hola Lucía! ¿En qué te ayudo?").messageType(MessageType.TEXT)
+                .processedBy(com.whatsappmvp.domain.enums.ProcessedBy.FAQ)
+                .sentAt(LocalDateTime.now().plusSeconds(5)).build());
+
+        var page = conversationController.list(0, 200, null, null).getBody().getData();
+
+        assertThat(page.getContent()).anySatisfy(c -> {
+            assertThat(c.getId()).isEqualTo(conv.getId());
+            assertThat(c.getLastMessagePreview()).isEqualTo("¡Hola Lucía! ¿En qué te ayudo?");
+            assertThat(c.getLastMessageDirection()).isEqualTo("OUTBOUND");
+            assertThat(c.getLastMessageBy()).isEqualTo("FAQ");
+        });
+        assertThat(conversationController.get(conv.getId()).getBody().getData().getId()).isEqualTo(conv.getId());
     }
 
     @Test

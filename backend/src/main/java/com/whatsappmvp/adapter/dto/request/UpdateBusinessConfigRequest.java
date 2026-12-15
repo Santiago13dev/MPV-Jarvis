@@ -14,4 +14,5 @@ public class UpdateBusinessConfigRequest {
     private String aiModel;
     private Integer maxAiTokens;
     private String adminPhone;
+    private String googleReviewUrl;
 }

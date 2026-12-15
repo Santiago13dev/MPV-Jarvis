@@ -11,9 +11,9 @@ import { AuthService } from '../../core/auth/auth.service';
 
         <!-- Header -->
         <div class="login-header">
-          <div class="login-logo">💬</div>
-          <h1>WhatsApp MVP</h1>
-          <p class="text-muted">Panel de Administración</p>
+          <div class="login-logo">B</div>
+          <h1>Bendito Chicharrón</h1>
+          <p class="text-muted">Panel del restaurante</p>
         </div>
 
         <!-- Form -->
@@ -102,13 +102,18 @@ import { AuthService } from '../../core/auth/auth.service';
 
     .login-header {
       text-align: center;
-      .login-logo { font-size: 56px; margin-bottom: var(--spacing-sm); }
-      h1 { font-size: var(--font-size-2xl); font-weight: 700; }
+      .login-logo {
+        width: 64px; height: 64px; margin: 0 auto var(--spacing-md); border-radius: 18px;
+        display: grid; place-items: center; background: var(--color-primary); color: #fff;
+        font-family: var(--font-display); font-size: 34px; font-weight: 700;
+        box-shadow: 0 8px 24px rgba(217, 84, 43, 0.3);
+      }
+      h1 { font-family: var(--font-display); color: var(--color-brown); font-size: var(--font-size-2xl); font-weight: 700; }
       p  { margin-top: 4px; }
     }
 
     @media (max-width: 420px) {
-      .login-header .login-logo { font-size: 44px; }
+      .login-header .login-logo { width: 56px; height: 56px; font-size: 30px; }
     }
 
     form { display: flex; flex-direction: column; gap: var(--spacing-md); }

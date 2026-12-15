@@ -91,9 +91,19 @@ app:
     from-hour: ${REMINDERS_FROM_HOUR:10}
     until-hour: ${REMINDERS_UNTIL_HOUR:20}
 
+  # ── Notas de voz → texto (Whisper en Groq, misma llave GROQ_API_KEY) ───────
+  transcription:
+    enabled: ${TRANSCRIPTION_ENABLED:true}
+    model: ${AI_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}
+
   # ── Resumen de la mañana al dueño por WhatsApp ─────────────────────────────
   owner:
     morning-summary-cron: ${OWNER_MORNING_SUMMARY_CRON:0 30 7 * * *}
+    weekly-report-cron: ${OWNER_WEEKLY_REPORT_CRON:0 5 8 * * MON}
+
+  # ── Encuesta de reseña al día siguiente de la visita ───────────────────────
+  reviews:
+    enabled: ${REVIEWS_ENABLED:true}
 
   # ── Upload ──────────────────────────────────────────────────────────────────
   uploads:

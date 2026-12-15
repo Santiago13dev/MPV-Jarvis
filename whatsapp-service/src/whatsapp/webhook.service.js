@@ -23,6 +23,7 @@ const httpClient = axios.create({
 // ── Comprobantes de pago (imagen / PDF) ───────────────────────────────────────
 // Solo se descargan y reenvían imágenes y PDFs (posibles comprobantes). El backend los guarda en disco
 // y los asocia a la reserva pendiente de pago del cliente.
+const MAX_AUDIO_SECONDS = 180; // notas de voz de hasta 3 minutos se transcriben
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024; // el backend acepta hasta 10 MB; base64 añade ~33 %
 const ALLOWED_MEDIA_MIME = new Set([
   'image/jpeg',
@@ -58,7 +59,13 @@ function extractMessageContent(msg) {
     return { text: messageContent.videoMessage.caption || '', type: 'VIDEO' };
   }
   if (messageContent.audioMessage) {
-    return { text: null, type: 'AUDIO' };
+    return {
+      text: null,
+      type: 'AUDIO',
+      mimeType: messageContent.audioMessage.mimetype,
+      fileLength: Number(messageContent.audioMessage.fileLength || 0),
+      seconds: Number(messageContent.audioMessage.seconds || 0),
+    };
   }
   if (messageContent.documentMessage) {
     return {
@@ -82,11 +89,17 @@ function extractMessageContent(msg) {
  * Descarga el adjunto si es una imagen/PDF razonable. Devuelve { mediaBase64, mediaMimeType } o {}.
  * Cualquier fallo es no crítico: el mensaje se reenvía igual y el backend lo deriva a un asesor.
  */
-async function downloadReceiptMedia(msg, sock, { type, mimeType, fileLength }) {
-  if (type !== 'IMAGE' && type !== 'DOCUMENT') return {};
+async function downloadReceiptMedia(msg, sock, { type, mimeType, fileLength, seconds }) {
+  if (type !== 'IMAGE' && type !== 'DOCUMENT' && type !== 'AUDIO') return {};
 
   const mime = (mimeType || '').split(';')[0].trim().toLowerCase();
-  if (!ALLOWED_MEDIA_MIME.has(mime)) {
+  if (type === 'AUDIO') {
+    // Notas de voz: el backend las transcribe para entenderlas como texto. Las muy largas no.
+    if (seconds && seconds > MAX_AUDIO_SECONDS) {
+      logger.info({ seconds }, '[Webhook] Voice note too long — skipping download');
+      return {};
+    }
+  } else if (!ALLOWED_MEDIA_MIME.has(mime)) {
     logger.debug({ mime }, '[Webhook] Attachment type not eligible as receipt — skipping download');
     return {};
   }

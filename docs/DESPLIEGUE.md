@@ -117,6 +117,14 @@ Desde ese celular el dueño le escribe al WhatsApp del restaurante:
 
 A los clientes les llega un recordatorio el día anterior a su reserva (entre 10 a.m. y 8 p.m.).
 
+**Reseñas en Google:** en el panel → Configuración → **Enlace para reseñas en Google**, pega el enlace de
+"Pedir reseñas" de Google Business Profile (empieza por `https://`). Al día siguiente de cada reserva el bot le
+pregunta al cliente cómo le fue; a quien da 4 o 5 estrellas le envía ese enlace, y si alguien da 3 o menos, el
+dueño recibe la calificación y el comentario por WhatsApp. Sin enlace configurado, solo da las gracias.
+
+**Notas de voz:** el bot entiende audios de hasta 3 minutos (usa la misma llave de Groq). El lunes a las 8 a.m.
+el dueño recibe el resumen de la semana (también con `#semana`).
+
 **Prueba rápida:** desde el celular del dueño escribe `#ayuda` al WhatsApp del restaurante. Desde otro celular
 escribe "quiero hablar con un asesor": al dueño le debe llegar el aviso; respóndele y el mensaje le llega al cliente.
 

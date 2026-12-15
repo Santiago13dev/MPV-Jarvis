@@ -77,6 +77,8 @@ class MessageProcessingServiceTest {
     @Mock ReservationConversationService reservationConversation;
     @Mock PlatformTransactionManager transactionManager;
     @Mock OwnerRelayService ownerRelay;
+    @Mock com.whatsappmvp.infrastructure.client.TranscriptionClient transcriptionClient;
+    @Mock com.whatsappmvp.application.owner.ReviewService reviewService;
 
     private final Map<UUID, MessageEntity> savedMessages = new ConcurrentHashMap<>();
     private MessageProcessingService service;
@@ -93,7 +95,7 @@ class MessageProcessingServiceTest {
                 faqMatchingService, aiService, whatsAppClient, wsPublisher, humanTransferService,
                 pushNotificationService, props, contactRepository, conversationRepository, messageRepository,
                 businessConfigRepository, reservationConversation, new TransactionTemplate(transactionManager),
-                ownerRelay);
+                ownerRelay, transcriptionClient, reviewService);
 
         contact = ContactEntity.builder().id(UUID.randomUUID()).phone(PHONE).displayName("Cliente")
                 .lastSeen(LocalDateTime.now()).build();
@@ -229,5 +231,30 @@ class MessageProcessingServiceTest {
         verify(wsPublisher).publishConversationUpdate(any());
         verify(pushNotificationService).notifyIncomingMessage(eq(conversation), eq("Cliente"), eq(PHONE),
                 eq("hola"), eq(MessageType.TEXT), anyBoolean());
+    }
+
+    @Test
+    void aVoiceNoteIsTranscribedAndHandledLikeAWrittenMessage() {
+        when(transcriptionClient.transcribe(any(), anyString()))
+                .thenReturn(Optional.of("quiero reservar para 4 el sábado"));
+        when(reservationConversation.handleText(any(), anyString(), anyString(), any()))
+                .thenReturn(new Result(Kind.REPLY, "¿A qué hora te gustaría?", null));
+
+        service.processIncomingMessage(PHONE, JID, "Cliente", null, "wamid-voice", MessageType.AUDIO,
+                java.util.Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}), "audio/ogg; codecs=opus");
+
+        verify(reservationConversation).handleText(any(), eq(PHONE), eq("quiero reservar para 4 el sábado"), any());
+        verify(whatsAppClient).sendText(JID, "¿A qué hora te gustaría?");
+        // En el panel queda marcado como nota de voz
+        assertThat(saved(MessageDirection.INBOUND).get(0).getContent()).isEqualTo("🎤 quiero reservar para 4 el sábado");
+    }
+
+    @Test
+    void aVoiceNoteThatCouldNotBeUnderstoodAsksTheCustomerToWriteIt() {
+        // transcriptionClient devuelve vacío por defecto (sin llave, error, audio sin voz)
+        service.processIncomingMessage(PHONE, JID, "Cliente", null, "wamid-voice-2", MessageType.AUDIO,
+                java.util.Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}), "audio/ogg");
+
+        verify(whatsAppClient).sendText(eq(JID), contains("nota de voz"));
     }
 }

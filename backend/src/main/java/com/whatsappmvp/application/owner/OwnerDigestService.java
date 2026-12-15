@@ -27,6 +27,7 @@ public class OwnerDigestService {
     private final ReservationJpaRepository reservationRepository;
     private final ConversationJpaRepository conversationRepository;
     private final ReservationMessages messages;
+    private final com.whatsappmvp.infrastructure.persistence.jpa.MessageJpaRepository messageRepository;
 
     /** Reservas activas del día, por hora, con totales y lo que el dueño tiene pendiente. */
     @Transactional(readOnly = true)
@@ -66,6 +67,76 @@ public class OwnerDigestService {
                     .append(" respuesta tuya. Escribe *#chats* para verlos.");
         }
         return sb.toString().trim();
+    }
+
+    /**
+     * Resumen de una semana (lunes a domingo): reservas, cancelaciones, quiénes no llegaron, reseñas y
+     * las preguntas que el bot tuvo que responder con IA porque no estaban en las preguntas frecuentes.
+     */
+    @Transactional(readOnly = true)
+    public String weeklyReport(LocalDate from, LocalDate to) {
+        List<ReservationEntity> all = reservationRepository.findBySlotDateRange(from, to);
+        StringBuilder sb = new StringBuilder("📊 *Resumen de la semana* — ")
+                .append(messages.date(from)).append(" al ").append(messages.date(to)).append("\n\n");
+
+        var active = all.stream().filter(r -> r.getStatus() != null && r.getStatus().isActive()).toList();
+        int people = active.stream().mapToInt(r -> r.getPartySize() != null ? r.getPartySize() : 0).sum();
+        long vip = active.stream().filter(r -> r.getReservationType() == ReservationType.VIP).count();
+        long celebrations = active.stream().filter(r -> r.getCelebrationType() != null
+                && r.getCelebrationType() != CelebrationType.NONE).count();
+        long cancelled = all.stream().filter(r -> r.getStatus() == ReservationStatus.CANCELLED).count();
+        long expired = all.stream().filter(r -> r.getStatus() == ReservationStatus.EXPIRED).count();
+        long noShow = all.stream().filter(r -> Boolean.FALSE.equals(r.getAttended())).count();
+        BigDecimal income = active.stream().filter(r -> r.getStatus() == ReservationStatus.CONFIRMED)
+                .map(r -> r.getTotalPrice() != null ? r.getTotalPrice() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        sb.append("📅 *").append(active.size()).append(active.size() == 1 ? " reserva" : " reservas").append("*, ")
+                .append(people).append(" personas");
+        if (vip > 0) sb.append(" · ").append(vip).append(" VIP");
+        if (celebrations > 0) sb.append(" · ").append(celebrations).append(celebrations == 1 ? " celebración" : " celebraciones");
+        sb.append("\n");
+        if (income.signum() > 0) sb.append("💰 Pagado en reservas: ").append(messages.money(income)).append("\n");
+        if (cancelled > 0) sb.append("❌ Canceladas: ").append(cancelled).append("\n");
+        if (expired > 0) sb.append("⌛ Vencidas sin pago: ").append(expired).append("\n");
+        if (noShow > 0) sb.append("🚫 No llegaron (avisaron en la encuesta): ").append(noShow).append("\n");
+
+        var rated = all.stream().filter(r -> r.getReviewRating() != null).toList();
+        if (!rated.isEmpty()) {
+            double avg = rated.stream().mapToInt(r -> r.getReviewRating()).average().orElse(0);
+            long low = rated.stream().filter(r -> r.getReviewRating() <= 3).count();
+            sb.append("⭐ Calificaciones: ").append(rated.size()).append(" · promedio ")
+                    .append(String.format(java.util.Locale.ROOT, "%.1f", avg)).append("/5");
+            if (low > 0) sb.append(" · ").append(low).append(" con 3 o menos");
+            sb.append("\n");
+        }
+
+        java.time.LocalDateTime start = from.atStartOfDay();
+        java.time.LocalDateTime end = to.plusDays(1).atStartOfDay();
+        long inbound = messageRepository.countInboundBetween(start, end);
+        sb.append("💬 Mensajes de clientes: ").append(inbound).append("\n");
+
+        List<String> questions = distinctQuestions(messageRepository.findQuestionsAnsweredByAi(start, end), 6);
+        if (!questions.isEmpty()) {
+            sb.append("\n❓ *Preguntas que el bot respondió sin tenerlas en las preguntas frecuentes* ")
+                    .append("(conviene agregarlas en el panel):\n");
+            questions.forEach(q -> sb.append("• ").append(OwnerText.shorten(q, 110)).append("\n"));
+        }
+        return sb.toString().trim();
+    }
+
+    /** Quita repetidas (sin mayúsculas, tildes ni signos) y saludos sueltos. */
+    static List<String> distinctQuestions(List<String> raw, int max) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> out = new java.util.ArrayList<>();
+        for (String q : raw) {
+            if (q == null) continue;
+            String key = com.whatsappmvp.application.reservation.TextNormalizer.normalize(q);
+            if (key.length() < 6 || key.matches("(hola|buenas|buenos dias|buenas tardes|gracias|ok|listo).*") && key.length() < 20) continue;
+            if (seen.add(key)) out.add(q.trim());
+            if (out.size() >= max) break;
+        }
+        return out;
     }
 
     /** "12:00 PM · Juan Pérez · 5 pers. · 🎂 · confirmada (#104)". */
